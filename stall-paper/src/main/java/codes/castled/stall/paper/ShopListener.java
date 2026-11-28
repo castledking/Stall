@@ -191,22 +191,43 @@ final class ShopListener implements Listener
      * Turns a container into a shop with a token, reactivates a paused shop, or opens a large barrel's
      * 54-slot stock for its owner. Runs at {@code HIGH}, after protection plugins such as GriefPrevention
      * (at {@code LOW}), and only if none of them refused the click: a shop can only go where its owner
-     * could open the container anyway.
+     * could open the container anyway. A token used on air or on any other block gets the token hint.
      */
     @EventHandler(priority = EventPriority.HIGH)
     void onTokenUse(PlayerInteractEvent event)
     {
-        if (event.getAction() != Action.RIGHT_CLICK_BLOCK || event.getHand() != EquipmentSlot.HAND
-                || event.useInteractedBlock() == Event.Result.DENY)
+        if (event.getHand() != EquipmentSlot.HAND)
+        {
+            return;
+        }
+        // Bukkit raises clicks at air already cancelled, and only once per click: a click at a block that
+        // falls through to the item comes as RIGHT_CLICK_BLOCK alone.
+        if (event.getAction() == Action.RIGHT_CLICK_AIR)
+        {
+            if (event.useItemInHand() != Event.Result.DENY && event.getPlayer().getGameMode() != GameMode.SPECTATOR
+                    && PaperTokens.isToken(event.getItem()))
+            {
+                shops.tokenHint(event.getPlayer());
+            }
+            return;
+        }
+        if (event.getAction() != Action.RIGHT_CLICK_BLOCK || event.useInteractedBlock() == Event.Result.DENY)
         {
             return;
         }
         Block block = event.getClickedBlock();
         Player player = event.getPlayer();
         if (block == null || player.getGameMode() == GameMode.SPECTATOR
-                || !FoliaSupport.owns(block.getWorld(), block.getX() >> 4, block.getZ() >> 4)
-                || !PaperContainers.isSupported(block, shops.config()))
+                || !FoliaSupport.owns(block.getWorld(), block.getX() >> 4, block.getZ() >> 4))
         {
+            return;
+        }
+        if (!PaperContainers.isSupported(block, shops.config()))
+        {
+            if (PaperTokens.isToken(event.getItem()))
+            {
+                shops.tokenHint(player);
+            }
             return;
         }
         Optional<Shop<ItemStack>> existing = shops.shopAt(block);

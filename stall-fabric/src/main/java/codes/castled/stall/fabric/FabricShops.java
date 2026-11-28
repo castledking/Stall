@@ -5,6 +5,7 @@ import codes.castled.stall.config.StallLang;
 import codes.castled.stall.menu.OfferEditor;
 import codes.castled.stall.offer.Offer;
 import codes.castled.stall.shop.PlayerOverrides;
+import codes.castled.stall.shop.PlayerSettings;
 import codes.castled.stall.shop.Shop;
 import codes.castled.stall.shop.ShopAnchor;
 import codes.castled.stall.shop.ShopLocation;
@@ -68,10 +69,14 @@ final class FabricShops
     /** Buy clicks closer together than this are taken as an accidental double click. */
     private static final long BUY_COOLDOWN_TICKS = 4;
 
+    /** Holding right-click repeats it every 4 ticks; the token hint goes out at most this often. */
+    private static final long TOKEN_HINT_COOLDOWN_TICKS = 60;
+
     private final ShopRegistry<ItemStack> registry = new ShopRegistry<>();
     private final TradePlanner<ItemStack> planner = new TradePlanner<>(FabricStackRules.INSTANCE);
     private final OfferEditor<ItemStack> editor = new OfferEditor<>(FabricStackRules.INSTANCE);
     private final ClickThrottle throttle = new ClickThrottle(BUY_COOLDOWN_TICKS);
+    private final ClickThrottle tokenHints = new ClickThrottle(TOKEN_HINT_COOLDOWN_TICKS);
     private final ShopViewers<StallMenu> viewers = new ShopViewers<>();
     private final TokenReturns tokenReturns = new TokenReturns();
     private final Set<UUID> buyerPreview = new HashSet<>();
@@ -84,17 +89,38 @@ final class FabricShops
     private ShopPersistence<ItemStack> persistence;
     private StockCodec<ItemStack> stockCodec;
     private final PlayerOverrides playerOverrides;
+    private final PlayerSettings playerSettings;
 
     FabricShops(Logger logger)
     {
         this.logger = logger;
         Path folder = FabricLoader.getInstance().getConfigDir().resolve("stall");
         this.playerOverrides = new PlayerOverrides(folder.resolve("overrides.json"), storeLog());
+        this.playerSettings = new PlayerSettings(folder.resolve(PlayerSettings.FILE_NAME), storeLog());
     }
 
     PlayerOverrides playerOverrides()
     {
         return playerOverrides;
+    }
+
+    /** Which chat messages each player chose to see. */
+    PlayerSettings playerSettings()
+    {
+        return playerSettings;
+    }
+
+    /**
+     * Tells {@code player} what a Stall token is for, after they used one on air or on a block that can't
+     * become a shop. Holding right-click repeats the click, so the hint goes out at most every 3 seconds.
+     */
+    void tokenHint(ServerPlayer player)
+    {
+        String hint = lang.chat("shops.token-hint");
+        if (!hint.isEmpty() && tokenHints.tryAcquire(player.getUUID(), player.level().getServer().getTickCount()))
+        {
+            FabricText.send(player, hint);
+        }
     }
 
     int shopLimit(ServerPlayer player)
@@ -742,6 +768,7 @@ final class FabricShops
     void forget(UUID player)
     {
         throttle.forget(player);
+        tokenHints.forget(player);
         buyerPreview.remove(player);
     }
 
@@ -790,8 +817,12 @@ final class FabricShops
             {
                 commit(player.getInventory(), success.buyerChanges());
                 commit(stock.get(), success.stockChanges());
-                FabricText.send(player, messages.chat("trades.complete"));
-                if (current.notifyOwnerOnSale() && !shop.isOwner(player.getUUID()))
+                if (playerSettings.shows(player.getUUID(), PlayerSettings.Message.PURCHASES))
+                {
+                    FabricText.send(player, messages.chat("trades.complete"));
+                }
+                if (current.notifyOwnerOnSale() && !shop.isOwner(player.getUUID())
+                        && playerSettings.shows(shop.owner(), PlayerSettings.Message.SALES))
                 {
                     ServerPlayer owner = level.getServer().getPlayerList().getPlayer(shop.owner());
                     if (owner != null)

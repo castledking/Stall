@@ -141,3 +141,25 @@ checked boxes describe the previous version, whose reward side had two slots.
       stock and shop files still migrate; block attachments use different formats on the two platforms.
 - [ ] Keep older two-reward barrel files readable; new third-reward/chest/large-barrel shops use schema 2.
       Rolling back to Stall 1.0.0 leaves those newer files untouched.
+
+## Stall 1.0.4 client round: message settings and token hint
+
+Run on Fabric and Spigot/Paper (and Folia if available) with two vanilla clients, a buyer and an owner.
+Set `trades.notify-owner: true` in `config.yml` for the sale checks and `/stall admin reload`.
+
+- [ ] Buy once: "Trade complete." appears. `/stall messages purchases`, buy again: the trade happens with
+      no message, and a failed trade (empty the shop) still explains why. Run it again: the message returns.
+- [ ] As the owner, `/stall messages sales`: the buyer's purchases no longer tell you. Run it again: they do.
+      With `notify-owner: false`, turning sale messages on adds the note that the server doesn't send them.
+- [ ] `/stall messages` with both on turns both off; with one off turns both off; with both off turns both
+      on. `/stall messages <tab>` offers `purchases` and `sales`; another word shows the usage message.
+- [ ] Restart the server: each player's choices are kept (`player-settings.json` beside `config.yml`).
+- [ ] Hold a token and right-click air, grass, stone and a crafting table: the two-line hint appears, at
+      most once every 3 seconds even while holding right-click. The crafting table still opens.
+- [ ] Right-click a barrel or chest with the token, normally and while sneaking: a shop is made and no hint
+      follows. A disabled container type still gives its own message, not the hint. A container in a claim
+      you can't open gives only the claim plugin's message.
+- [ ] A token in the off hand, or an ordinary piece of paper, gives no hint. Set `prefix` and make
+      `shops.token-hint` three lines: every line has the prefix. Set it to `""`: nothing is sent.
+- [ ] Start 1.0.3's `lang.yml` (config-version 2, with your own help lines) on this build: the file moves to
+      config-version 3, keeps your lines, adds the `/stall messages` help line and keeps a `lang.yml.bak`.

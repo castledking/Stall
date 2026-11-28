@@ -1,5 +1,5 @@
 <p align="center">
-<img alt="Stall" width=100% height=auto src="https://castled.codes/assets/stall-banner.png">
+<img alt="Stall" width=100% height=auto src="https://repository-images.githubusercontent.com/1432633879/bbf4e67b-8a41-4572-9fb6-e09fcdba33fb">
 </p>
 
 <p align="center">
@@ -43,6 +43,8 @@ Shops can be barrels, chests, trapped chests or shulker boxes. A double chest is
 - **Shop limits by permission:** set how many shops each rank can own using permission tiers such as `stall.limit.5`. Works with LuckPerms on both Paper and Fabric.
 - **Claim friendly:** you can only turn a container into a shop where you could open it anyway, so GriefPrevention and other protection plugins and mods decide where shops can go. Buyers can still use shops inside claims they aren't trusted in.
 - **Protected stock:** other players can't break a shop or open its container, and hoppers can't drain it, though they can still fill it. Explosions leave shop containers and their stock intact while damaging nearby blocks normally. Copper chests can't be shops, because copper golems take items out of them.
+- **Quiet when you want it:** each player can turn off the message after every purchase, the messages about sales from their own shops, or both, with `/stall messages`. Their choice is kept across restarts.
+- **Token hints:** using a Stall token on air or on a block that can't become a shop tells the player what the token is for. The message is set in `lang.yml` (`shops.token-hint`), can be several lines, and can be turned off.
 - **Vanilla clients:** no client mod or resource pack is needed on either platform.
 - **One data format:** Spigot, Paper and Fabric servers read and write the same shop data.
 
@@ -71,6 +73,7 @@ LuckPerms is optional on both platforms. Without a permission plugin or mod, Sta
 | `/stall remove` | Remove the shop you're looking at and give its token back to its owner. Operators can remove any shop. |
 | `/stall reclaim` | Collect tokens from shops removed while you were offline. |
 | `/stall preview` | See your own shops the way buyers do, to test them. |
+| `/stall messages [purchases\|sales]` | Turn your purchase confirmations, sale messages, or both off or back on. |
 | `/stall admin give <player> [amount]` | Give a player Stall tokens. |
 | `/stall admin max <limit\|offers> <set\|add\|take> <player> <amount>` | Set, add, or take from a player's shop limit or max offers override. |
 | `/stall admin max <limit\|offers> reset <player>` | Reset a player's shop limit or max offers override. |
@@ -109,6 +112,10 @@ Stall keeps its data in the world's own save folder, so backing up the world bac
   shops/_orphaned/       removed shop records kept for recovery
   returns.json           tokens waiting for /stall reclaim
 ```
+
+Settings that belong to the server rather than the world sit beside `config.yml` (`plugins/Stall/` on
+Spigot, Paper and Folia; `config/stall/` on Fabric): `overrides.json` for `/stall admin max`, and
+`player-settings.json` for the messages each player turned off.
 
 Spigot, Paper and Fabric use the same files. Every shop's container also carries the shop's id. If the container at a
 shop's spot doesn't, for example because it was replaced, the shop pauses until its owner sneaks and

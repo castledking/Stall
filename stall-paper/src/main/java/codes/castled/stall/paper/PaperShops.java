@@ -7,6 +7,7 @@ import codes.castled.stall.menu.OfferEditor;
 import codes.castled.stall.offer.Offer;
 import codes.castled.stall.paper.custom.CustomBlocks;
 import codes.castled.stall.shop.PlayerOverrides;
+import codes.castled.stall.shop.PlayerSettings;
 import codes.castled.stall.shop.Shop;
 import codes.castled.stall.shop.ShopAnchor;
 import codes.castled.stall.shop.ShopLimits;
@@ -55,6 +56,9 @@ final class PaperShops
     /** Buy clicks closer together than this are taken as an accidental double click. */
     private static final long BUY_COOLDOWN_TICKS = 4;
 
+    /** Holding right-click repeats it every 4 ticks; the token hint goes out at most this often. */
+    private static final long TOKEN_HINT_COOLDOWN_TICKS = 60;
+
     /**
      * How far from the barrel a shop menu stays open, matching vanilla's container reach: the block
      * interaction range of 4.5 plus vanilla's allowance of 4, measured to the barrel's center.
@@ -66,6 +70,7 @@ final class PaperShops
     private final TradePlanner<ItemStack> planner = new TradePlanner<>(PaperStackRules.INSTANCE);
     private final OfferEditor<ItemStack> editor = new OfferEditor<>(PaperStackRules.INSTANCE);
     private final ClickThrottle throttle = new ClickThrottle(BUY_COOLDOWN_TICKS);
+    private final ClickThrottle tokenHints = new ClickThrottle(TOKEN_HINT_COOLDOWN_TICKS);
     private final ShopViewers<StallMenu> viewers = new ShopViewers<>();
     private final TokenReturns tokenReturns = new TokenReturns();
     private final Set<UUID> buyerPreview = ConcurrentHashMap.newKeySet();
@@ -77,6 +82,7 @@ final class PaperShops
     private PaperExtraStock extraStock;
     private PaperCustomStock customStock;
     private final PlayerOverrides playerOverrides;
+    private final PlayerSettings playerSettings;
     private final AtomicLong currentTick = new AtomicLong();
     private final SchedulerFacade scheduler;
 
@@ -85,6 +91,8 @@ final class PaperShops
         this.plugin = plugin;
         this.scheduler = new SchedulerFacade(plugin);
         this.playerOverrides = new PlayerOverrides(plugin.getDataFolder().toPath().resolve("overrides.json"), storeLog());
+        this.playerSettings = new PlayerSettings(plugin.getDataFolder().toPath().resolve(PlayerSettings.FILE_NAME),
+                storeLog());
     }
 
     SchedulerFacade scheduler() { return scheduler; }
@@ -483,6 +491,25 @@ final class PaperShops
         return playerOverrides;
     }
 
+    /** Which chat messages each player chose to see. */
+    PlayerSettings playerSettings()
+    {
+        return playerSettings;
+    }
+
+    /**
+     * Tells {@code player} what a Stall token is for, after they used one on air or on a block that can't
+     * become a shop. Holding right-click repeats the click, so the hint goes out at most every 3 seconds.
+     */
+    void tokenHint(Player player)
+    {
+        String hint = lang.chat("shops.token-hint");
+        if (!hint.isEmpty() && tokenHints.tryAcquire(player.getUniqueId(), currentTick()))
+        {
+            BukkitItems.send(player, hint);
+        }
+    }
+
     PaperCustomStock customStock()
     {
         return customStock;
@@ -833,6 +860,7 @@ final class PaperShops
     void forget(UUID player)
     {
         throttle.forget(player);
+        tokenHints.forget(player);
         buyerPreview.remove(player);
     }
 
@@ -893,8 +921,12 @@ final class PaperShops
                         extraStock.flush(shop, block);
                     }
                 });
-                BukkitItems.send(player, messages.chat("trades.complete"));
-                if (current.notifyOwnerOnSale() && !shop.isOwner(player.getUniqueId()))
+                if (playerSettings.shows(player.getUniqueId(), PlayerSettings.Message.PURCHASES))
+                {
+                    BukkitItems.send(player, messages.chat("trades.complete"));
+                }
+                if (current.notifyOwnerOnSale() && !shop.isOwner(player.getUniqueId())
+                        && playerSettings.shows(shop.owner(), PlayerSettings.Message.SALES))
                 {
                     Player owner = Bukkit.getPlayer(shop.owner());
                     if (owner != null)

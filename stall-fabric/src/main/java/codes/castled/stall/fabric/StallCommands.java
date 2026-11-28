@@ -3,6 +3,7 @@ package codes.castled.stall.fabric;
 import codes.castled.stall.config.StallLang;
 import codes.castled.stall.offer.Offer;
 import codes.castled.stall.offer.OfferItem;
+import codes.castled.stall.shop.PlayerSettings;
 import codes.castled.stall.shop.Shop;
 import codes.castled.stall.shop.Tokens;
 import com.mojang.brigadier.CommandDispatcher;
@@ -85,6 +86,12 @@ final class StallCommands
                 .then(Commands.literal("remove").executes(context -> remove(context.getSource(), shops)))
                 .then(Commands.literal("reclaim").executes(context -> reclaim(context.getSource(), shops)))
                 .then(Commands.literal("preview").executes(context -> preview(context.getSource(), shops)))
+                .then(Commands.literal("messages")
+                        .executes(context -> messages(context.getSource(), shops, null))
+                        .then(Commands.literal("purchases")
+                                .executes(context -> messages(context.getSource(), shops, PlayerSettings.Message.PURCHASES)))
+                        .then(Commands.literal("sales")
+                                .executes(context -> messages(context.getSource(), shops, PlayerSettings.Message.SALES))))
                 .then(admin));
     }
 
@@ -311,6 +318,45 @@ final class StallCommands
         boolean on = shops.toggleBuyerPreview(player.getUUID());
         FabricText.sendSuccess(source, lang.chat(on ? "commands.preview.enabled" : "commands.preview.disabled"),
                 false);
+        return on ? 1 : 0;
+    }
+
+    /**
+     * {@code /stall messages [purchases|sales]}: turns the player's purchase confirmations, sale messages,
+     * or both off or back on.
+     */
+    private static int messages(CommandSourceStack source, FabricShops shops, PlayerSettings.Message which)
+            throws CommandSyntaxException
+    {
+        StallLang lang = shops.lang();
+        ServerPlayer player = source.getPlayerOrException();
+        PlayerSettings settings = shops.playerSettings();
+        String reply;
+        boolean on;
+        boolean salesNow;
+        if (which == null)
+        {
+            on = settings.toggleAll(player.getUUID());
+            salesNow = on;
+            reply = lang.chat(on ? "commands.messages.all-on" : "commands.messages.all-off");
+        }
+        else if (which == PlayerSettings.Message.PURCHASES)
+        {
+            on = settings.toggle(player.getUUID(), which);
+            salesNow = false;
+            reply = lang.chat(on ? "commands.messages.purchases-on" : "commands.messages.purchases-off");
+        }
+        else
+        {
+            on = settings.toggle(player.getUUID(), which);
+            salesNow = on;
+            reply = lang.chat(on ? "commands.messages.sales-on" : "commands.messages.sales-off");
+        }
+        FabricText.sendSuccess(source, reply, false);
+        if (salesNow && !shops.config().notifyOwnerOnSale())
+        {
+            FabricText.sendSuccess(source, lang.chat("commands.messages.sales-server-off"), false);
+        }
         return on ? 1 : 0;
     }
 

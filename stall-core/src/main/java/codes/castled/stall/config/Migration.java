@@ -1,5 +1,7 @@
 package codes.castled.stall.config;
 
+import java.util.ArrayList;
+import java.util.List;
 import java.util.Map;
 import java.util.function.Consumer;
 
@@ -22,6 +24,24 @@ public record Migration(int version, Consumer<Map<String, Object>> change)
             if (values.containsKey(from) && !values.containsKey(to))
             {
                 values.put(to, values.remove(from));
+            }
+        });
+    }
+
+    /**
+     * Adds {@code line} to the end of the list at {@code path}, unless a line there already contains
+     * {@code marker}. Used when a new command joins a help list, which servers often customize.
+     */
+    public static Migration appendLine(int version, String path, String marker, String line)
+    {
+        return new Migration(version, values ->
+        {
+            if (values.get(path) instanceof List<?> lines
+                    && lines.stream().noneMatch(existing -> String.valueOf(existing).contains(marker)))
+            {
+                List<Object> updated = new ArrayList<>(lines);
+                updated.add(line);
+                values.put(path, updated);
             }
         });
     }

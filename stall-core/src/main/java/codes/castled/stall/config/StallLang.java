@@ -27,7 +27,9 @@ public final class StallLang
     public static final String FILE_NAME = "lang.yml";
 
     private static final String TEMPLATE = StallConfig.readBundled(FILE_NAME);
-    private static final List<Migration> MIGRATIONS = List.of();
+    private static final List<Migration> MIGRATIONS = List.of(
+            Migration.appendLine(3, "commands.help.lines", "/stall messages",
+                    "&7/stall messages [purchases|sales] - turn purchase or sale messages off or on"));
     private static final StallLang DEFAULTS = new StallLang(ConfigFile.defaults(TEMPLATE));
 
     private final Map<String, String> strings;
@@ -89,13 +91,18 @@ public final class StallLang
     }
 
     /**
-     * A chat message for {@code key}, with {@code prefix} in front. Empty when the message itself is empty,
-     * so setting a message to {@code ""} in {@code lang.yml} silences it even when {@code prefix} is set.
+     * A chat message for {@code key}, with {@code prefix} in front of each of its lines. Empty when the
+     * message itself is empty, so setting a message to {@code ""} in {@code lang.yml} silences it even when
+     * {@code prefix} is set.
      */
     public String chat(String key, String... placeholders)
     {
         String body = text(key, placeholders);
-        return body.isEmpty() ? "" : prefix + body;
+        if (body.isEmpty())
+        {
+            return "";
+        }
+        return prefix.isEmpty() ? body : prefix + body.replace("\n", "\n" + prefix);
     }
 
     /** A list of lines for {@code key}, with {@code {name}} placeholders replaced in each line. */

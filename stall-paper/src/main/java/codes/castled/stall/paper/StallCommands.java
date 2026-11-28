@@ -4,6 +4,7 @@ import codes.castled.stall.config.StallLang;
 import codes.castled.stall.offer.Offer;
 import codes.castled.stall.offer.OfferItem;
 import codes.castled.stall.paper.permission.VaultHook;
+import codes.castled.stall.shop.PlayerSettings;
 import codes.castled.stall.shop.Shop;
 import org.bukkit.Bukkit;
 import org.bukkit.OfflinePlayer;
@@ -77,6 +78,13 @@ final class StallCommands implements CommandExecutor, TabCompleter
                 case "remove" -> args.length == 1 ? remove(sender, shops) : usage(sender, label);
                 case "reclaim" -> args.length == 1 ? reclaim(sender, shops) : usage(sender, label);
                 case "preview" -> args.length == 1 ? preview(sender, shops) : usage(sender, label);
+                case "messages" -> switch (args.length)
+                {
+                    case 1 -> messages(sender, shops, null);
+                    case 2 -> messageKind(args[1]).map(kind -> messages(sender, shops, kind))
+                            .orElseGet(() -> usage(sender, label));
+                    default -> usage(sender, label);
+                };
                 case "admin" -> admin(sender, label, args);
                 default -> usage(sender, label);
             };
@@ -257,13 +265,17 @@ final class StallCommands implements CommandExecutor, TabCompleter
         List<String> suggestions = new ArrayList<>();
         if (args.length == 1)
         {
-            suggestions.addAll(List.of("list", "info", "remove", "reclaim", "preview"));
+            suggestions.addAll(List.of("list", "info", "remove", "reclaim", "preview", "messages"));
             if (sender.hasPermission("stall.token")) suggestions.add("token");
             if (sender.hasPermission("stall.admin")) suggestions.add("admin");
         }
         else if (args.length == 2 && args[0].equalsIgnoreCase("token") && sender.hasPermission("stall.token"))
         {
             suggestions.addAll(amountSuggestions());
+        }
+        else if (args.length == 2 && args[0].equalsIgnoreCase("messages"))
+        {
+            suggestions.addAll(List.of("purchases", "sales"));
         }
         else if (sender.hasPermission("stall.admin"))
         {
@@ -505,6 +517,59 @@ final class StallCommands implements CommandExecutor, TabCompleter
         boolean on = shops.toggleBuyerPreview(player.getUniqueId());
         return succeed(source, lang.chat(on ? "commands.preview.enabled" : "commands.preview.disabled"),
                 on ? 1 : 0);
+    }
+
+    /**
+     * {@code /stall messages [purchases|sales]}: turns the player's purchase confirmations, sale messages,
+     * or both off or back on.
+     */
+    private static int messages(CommandSender source, PaperShops shops, PlayerSettings.Message which)
+    {
+        StallLang lang = shops.lang();
+        if (!(executor(source) instanceof Player player))
+        {
+            return fail(source, lang.chat("commands.players-only"));
+        }
+        PlayerSettings settings = shops.playerSettings();
+        UUID id = player.getUniqueId();
+        String reply;
+        boolean on;
+        boolean salesNow;
+        if (which == null)
+        {
+            on = settings.toggleAll(id);
+            salesNow = on;
+            reply = lang.chat(on ? "commands.messages.all-on" : "commands.messages.all-off");
+        }
+        else if (which == PlayerSettings.Message.PURCHASES)
+        {
+            on = settings.toggle(id, which);
+            salesNow = false;
+            reply = lang.chat(on ? "commands.messages.purchases-on" : "commands.messages.purchases-off");
+        }
+        else
+        {
+            on = settings.toggle(id, which);
+            salesNow = on;
+            reply = lang.chat(on ? "commands.messages.sales-on" : "commands.messages.sales-off");
+        }
+        BukkitItems.send(source, reply);
+        if (salesNow && !shops.config().notifyOwnerOnSale())
+        {
+            BukkitItems.send(source, lang.chat("commands.messages.sales-server-off"));
+        }
+        return on ? 1 : 0;
+    }
+
+    /** The message kind a {@code /stall messages} argument names: {@code purchases} or {@code sales}. */
+    private static Optional<PlayerSettings.Message> messageKind(String argument)
+    {
+        return switch (argument.toLowerCase(Locale.ROOT))
+        {
+            case "purchases" -> Optional.of(PlayerSettings.Message.PURCHASES);
+            case "sales" -> Optional.of(PlayerSettings.Message.SALES);
+            default -> Optional.empty();
+        };
     }
 
     private int give(CommandSender source, String name, int amount)

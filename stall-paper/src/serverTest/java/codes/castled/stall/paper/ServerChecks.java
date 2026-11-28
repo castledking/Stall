@@ -136,6 +136,7 @@ public final class ServerChecks
         checkCodec(plugin);
         checkCommands(shops);
         if (!FoliaSupport.PRESENT) checkShop(shops);
+        if (!FoliaSupport.PRESENT) checkMessages(shops);
         if (!FoliaSupport.PRESENT)
         {
             checkContainers(shops);
@@ -145,7 +146,7 @@ public final class ServerChecks
         checkLifecycle(shops);
         plugin.getLogger().info(FoliaSupport.PRESENT
                 ? "Checked Folia region ownership, item data, commands, large barrel storage, explosions and reconciliation; player GUI/trade checks require real players."
-                : "Checked native items, commands, menus, trades, chests, large barrels, stock protection, explosions and reconciliation.");
+                : "Checked native items, commands, menus, trades, message settings, token hints, chests, large barrels, stock protection, explosions and reconciliation.");
     }
 
     private static void checkLifecycle(PaperShops shops)
@@ -380,6 +381,144 @@ public final class ServerChecks
     }
 
     /** A stand-in player who can buy: an inventory of 36 storage slots and nothing else. */
+    /**
+     * Purchase messages follow each buyer's own setting, {@code /stall messages} changes it, and a token used
+     * on air or on a block that can't become a shop gets the token hint, at most once per cooldown.
+     */
+    private static void checkMessages(PaperShops shops)
+    {
+        World world = Bukkit.getWorlds().getFirst();
+        Block block = world.getBlockAt(4, 80, 0);
+        block.setType(Material.BARREL);
+        Inventory stock = ((Barrel) block.getState()).getInventory();
+        Inventory storage = Bukkit.createInventory(null, 36);
+        UUID buyerId = UUID.randomUUID();
+        List<String> messages = new ArrayList<>();
+        Player buyer = player(buyerId, world, block, storage, messages, new ItemStack(Material.AIR));
+        Shop<ItemStack> shop = new Shop<>(UUID.randomUUID(), UUID.randomUUID(), "MessagesOwner", PaperShops.locate(block), false);
+        Offer<ItemStack> offer = new Offer<>(UUID.randomUUID(),
+                OfferSlots.costs(List.of(new OfferItem<>(new ItemStack(Material.EMERALD), 1))),
+                OfferSlots.rewards(List.of(new OfferItem<>(new ItemStack(Material.BREAD), 1))));
+        shop.addOffer(offer);
+        shops.registry().add(shop);
+        PaperMarkers.stamp(block, shop);
+        try
+        {
+            storage.addItem(new ItemStack(Material.EMERALD, 2));
+            stock.addItem(new ItemStack(Material.BREAD, 2));
+            BuyerMenu menu = new BuyerMenu(shops, buyer, shop);
+            shops.buy(menu, offer.id());
+            check(count(storage, Material.BREAD) == 1 && messages.contains("§aTrade complete."),
+                    "first purchase did not confirm: " + messages);
+
+            StallCommands commands = new StallCommands(shops);
+            messages.clear();
+            commands.onCommand(buyer, null, "stall", new String[]{"messages", "purchases"});
+            check(messages.size() == 1 && messages.getFirst().contains("won't get a message after each purchase"),
+                    "/stall messages purchases did not turn purchase messages off: " + messages);
+            for (int tick = 0; tick < 4; tick++) shops.tick();
+            messages.clear();
+            shops.buy(menu, offer.id());
+            check(count(storage, Material.BREAD) == 2, "second purchase did not happen");
+            check(messages.isEmpty(), "purchase message was sent after the buyer turned it off: " + messages);
+
+            messages.clear();
+            commands.onCommand(buyer, null, "stall", new String[]{"messages"});
+            check(messages.size() == 1 && messages.getFirst().contains("are off"), "/stall messages did not turn both off: " + messages);
+            check(!shops.playerSettings().shows(buyerId, codes.castled.stall.shop.PlayerSettings.Message.SALES),
+                    "/stall messages left sale messages on");
+            messages.clear();
+            commands.onCommand(buyer, null, "stall", new String[]{"messages"});
+            check(messages.size() == 2 && messages.getFirst().contains("are on") && messages.get(1).contains("doesn't send sale messages"),
+                    "/stall messages did not turn both back on, noting notify-owner is off: " + messages);
+            check(shops.playerSettings().shows(buyerId, codes.castled.stall.shop.PlayerSettings.Message.PURCHASES),
+                    "purchase messages stayed off");
+            commands.onCommand(buyer, null, "stall", new String[]{"messages", "everything"});
+            check(messages.getLast().contains("Use /stall for commands"), "unknown /stall messages option was accepted: " + messages);
+            check(commands.onTabComplete(buyer, null, "stall", new String[]{"messages", ""}).equals(List.of("purchases", "sales")),
+                    "messages options did not tab complete");
+            check(commands.onTabComplete(buyer, null, "stall", new String[]{"me"}).equals(List.of("messages")),
+                    "messages did not tab complete");
+        }
+        finally
+        {
+            shops.remove(shop, null, null);
+            block.setType(Material.AIR);
+        }
+
+        ShopListener listener = new ShopListener(shops);
+        ItemStack token = PaperTokens.create(1);
+        Block stone = world.getBlockAt(6, 80, 0);
+        stone.setType(Material.STONE);
+        try
+        {
+            List<String> hints = new ArrayList<>();
+            Player holder = player(UUID.randomUUID(), world, stone, storage, hints, token);
+            listener.onTokenUse(new org.bukkit.event.player.PlayerInteractEvent(holder,
+                    org.bukkit.event.block.Action.RIGHT_CLICK_AIR, token, null, org.bukkit.block.BlockFace.SELF,
+                    org.bukkit.inventory.EquipmentSlot.HAND));
+            check(hints.equals(List.of("§eThat's a Stall token.\n§7Right-click a barrel or chest with it to make it your shop.")),
+                    "token used at air gave no hint: " + hints);
+            listener.onTokenUse(new org.bukkit.event.player.PlayerInteractEvent(holder,
+                    org.bukkit.event.block.Action.RIGHT_CLICK_BLOCK, token, stone, org.bukkit.block.BlockFace.UP,
+                    org.bukkit.inventory.EquipmentSlot.HAND));
+            check(hints.size() == 1, "token hint repeated within its cooldown: " + hints);
+            for (int tick = 0; tick < 60; tick++) shops.tick();
+            listener.onTokenUse(new org.bukkit.event.player.PlayerInteractEvent(holder,
+                    org.bukkit.event.block.Action.RIGHT_CLICK_BLOCK, token, stone, org.bukkit.block.BlockFace.UP,
+                    org.bukkit.inventory.EquipmentSlot.HAND));
+            check(hints.size() == 2, "token used on stone gave no hint after the cooldown: " + hints);
+
+            List<String> others = new ArrayList<>();
+            ItemStack paper = new ItemStack(Material.PAPER);
+            Player plain = player(UUID.randomUUID(), world, stone, storage, others, paper);
+            listener.onTokenUse(new org.bukkit.event.player.PlayerInteractEvent(plain,
+                    org.bukkit.event.block.Action.RIGHT_CLICK_AIR, paper, null, org.bukkit.block.BlockFace.SELF,
+                    org.bukkit.inventory.EquipmentSlot.HAND));
+            var offHand = new org.bukkit.event.player.PlayerInteractEvent(plain,
+                    org.bukkit.event.block.Action.RIGHT_CLICK_AIR, token, null, org.bukkit.block.BlockFace.SELF,
+                    org.bukkit.inventory.EquipmentSlot.OFF_HAND);
+            listener.onTokenUse(offHand);
+            var denied = new org.bukkit.event.player.PlayerInteractEvent(plain,
+                    org.bukkit.event.block.Action.RIGHT_CLICK_AIR, token, null, org.bukkit.block.BlockFace.SELF,
+                    org.bukkit.inventory.EquipmentSlot.HAND);
+            denied.setUseItemInHand(org.bukkit.event.Event.Result.DENY);
+            listener.onTokenUse(denied);
+            check(others.isEmpty(), "hint sent for a plain item, an off-hand token or a cancelled click: " + others);
+        }
+        finally
+        {
+            stone.setType(Material.AIR);
+        }
+    }
+
+    /** A player proxy for message checks, holding {@code held} and recording what they are sent. */
+    private static Player player(UUID id, World world, Block near, Inventory storage, List<String> messages, ItemStack held)
+    {
+        PlayerInventory inventory = proxy(PlayerInventory.class, (method, args) -> switch (method)
+        {
+            case "getStorageContents" -> storage.getContents();
+            case "getMaxStackSize" -> 64;
+            case "getItemInMainHand" -> held;
+            case "getItemInOffHand" -> new ItemStack(Material.AIR);
+            case "setItem" -> { storage.setItem((int) args[0], (ItemStack) args[1]); yield null; }
+            default -> throw new UnsupportedOperationException("inventory: " + method);
+        });
+        return proxy(Player.class, (method, args) -> switch (method)
+        {
+            case "getUniqueId" -> id;
+            case "getName" -> "StallMessagesPlayer";
+            case "isOnline" -> true;
+            case "getWorld" -> world;
+            case "getEyeLocation", "getLocation" -> near.getLocation().add(0.5, 0.5, 0.5);
+            case "getInventory" -> inventory;
+            case "getGameMode" -> org.bukkit.GameMode.SURVIVAL;
+            case "hasPermission" -> false;
+            case "sendMessage" -> { messages.add((String) args[0]); yield null; }
+            default -> throw new UnsupportedOperationException("player: " + method);
+        });
+    }
+
     private static Player buyer(UUID id, World world, Block near, Inventory storage, boolean permitted)
     {
         PlayerInventory inventory = proxy(PlayerInventory.class, (method, args) -> switch (method)

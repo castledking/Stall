@@ -9,6 +9,7 @@ import net.fabricmc.fabric.api.event.lifecycle.v1.ServerTickEvents;
 import net.fabricmc.fabric.api.event.lifecycle.v1.ServerChunkEvents;
 import net.fabricmc.fabric.api.event.player.PlayerBlockBreakEvents;
 import net.fabricmc.fabric.api.event.player.UseBlockCallback;
+import net.fabricmc.fabric.api.event.player.UseItemCallback;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerLevel;
@@ -19,6 +20,7 @@ import net.minecraft.world.InteractionHand;
 import net.minecraft.world.InteractionResult;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.HitResult;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -126,6 +128,10 @@ public final class StallFabric implements ModInitializer
             BlockState state = level.getBlockState(hit.getBlockPos());
             if (!FabricContainers.isSupported(state))
             {
+                if (FabricTokens.isToken(player.getItemInHand(hand)))
+                {
+                    shops.tokenHint(serverPlayer);
+                }
                 return InteractionResult.PASS;
             }
             Optional<Shop<ItemStack>> existing = shops.shopAt(level, hit.getBlockPos());
@@ -158,6 +164,20 @@ public final class StallFabric implements ModInitializer
             }
             shops.create(serverPlayer, (ServerLevel) level, hit.getBlockPos(), held);
             return InteractionResult.SUCCESS;
+        });
+
+        // A click at air with a token gets the token hint. The client also sends this after a click at a
+        // block that the block didn't take, which the block callback above has already answered; so, as
+        // Bukkit does, only a click that reaches no block within the player's reach counts as one at air.
+        UseItemCallback.EVENT.register((player, level, hand) ->
+        {
+            if (!level.isClientSide() && player instanceof ServerPlayer serverPlayer && !player.isSpectator()
+                    && hand == InteractionHand.MAIN_HAND && FabricTokens.isToken(player.getItemInHand(hand))
+                    && player.pick(player.blockInteractionRange(), 1.0F, false).getType() != HitResult.Type.BLOCK)
+            {
+                shops.tokenHint(serverPlayer);
+            }
+            return InteractionResult.PASS;
         });
 
         PlayerBlockBreakEvents.BEFORE.register((level, player, pos, state, blockEntity) ->

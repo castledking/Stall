@@ -388,6 +388,44 @@ class ConfigFileTest
     }
 
     @Test
+    void multiLineMessagesPutThePrefixOnEveryLine(@TempDir Path dir) throws Exception
+    {
+        StallLang defaults = StallLang.load(dir, QUIET);
+        assertEquals("§eThat's a Stall token.\n§7Right-click a barrel or chest with it to make it your shop.",
+                defaults.chat("shops.token-hint"));
+
+        Path langFile = dir.resolve("lang.yml");
+        Files.writeString(langFile, Files.readString(langFile).replace("prefix: \"\"", "prefix: \"&6[Stall] &r\""));
+        StallLang prefixed = StallLang.load(dir, QUIET);
+        assertEquals("§6[Stall] §r§eThat's a Stall token.\n§6[Stall] §r§7Right-click a barrel or chest with it to make it your shop.",
+                prefixed.chat("shops.token-hint"));
+        assertEquals("§6[Stall] §r§aTrade complete.", prefixed.chat("trades.complete"));
+    }
+
+    @Test
+    void upgradingLangAddsTheMessagesHelpLineToCustomizedHelp(@TempDir Path dir) throws Exception
+    {
+        Path langFile = dir.resolve("lang.yml");
+        Files.writeString(langFile, """
+                config-version: 2
+                commands:
+                  help:
+                    lines:
+                      - "&7/stall token - our own wording"
+                """);
+        StallLang lang = StallLang.load(dir, QUIET);
+        assertEquals(List.of("§7/stall token - our own wording",
+                        "§7/stall messages [purchases|sales] - turn purchase or sale messages off or on"),
+                lang.lines("commands.help.lines"));
+        assertTrue(Files.readString(langFile).contains("config-version: 3"));
+
+        // Once a file is current, a server that took the line out again keeps it out.
+        Files.writeString(langFile, Files.readString(langFile)
+                .replace("      - \"&7/stall messages [purchases|sales] - turn purchase or sale messages off or on\"\n", ""));
+        assertEquals(List.of("§7/stall token - our own wording"), StallLang.load(dir, QUIET).lines("commands.help.lines"));
+    }
+
+    @Test
     void offersForResolution()
     {
         assertEquals(6, ShopLimits.offersFor(perm -> perm.equals("offers.6"), 3));

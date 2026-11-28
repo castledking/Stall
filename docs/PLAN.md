@@ -1109,3 +1109,25 @@ the optional server checks. Fabric 26.3 passes the dedicated-server chest explos
 check, plus a saved extra-stock attachment surviving a full restart. Controller tests pass all 33 release checks; two isolated SQLite tests verify first-release
 and later-release audiences, duplicate suppression and rollback after queue failure. True player
 interaction with the new menus, Folia trades and third-party claim integrations remains in TESTING.md.
+
+### Stall 1.0.4: per-player message settings and the token hint
+
+- **Message settings:** `/stall messages` turns a player's purchase confirmations (`trades.complete`) and
+  sale messages (`trades.owner-sold`) off, or back on when both are off; `/stall messages purchases` and
+  `/stall messages sales` change one. No permission is needed. Core `PlayerSettings` stores only players
+  who turned something off, in `player-settings.json` beside `overrides.json` (`plugins/Stall/`,
+  `config/stall/`), written atomically on each change under one lock so concurrent Folia regions never
+  write a stale snapshot. An unreadable file is moved aside as `.broken-<time>`, never overwritten. Failed
+  trades are always explained. With `notify-owner: false`, turning sale messages on says so.
+- **Token hint:** `shops.token-hint` (default two lines) is sent when a main-hand token is used on air or on
+  a block that isn't a shop container, at most once per 60 ticks per player. Containers keep their own
+  messages (disabled type, disabled world, claim refusal). Bukkit raises air clicks pre-cancelled and once
+  per click; Fabric's `UseItemCallback` also fires after an unconsumed block click, so it only counts as air
+  when a block raytrace over the player's interaction range misses, as CraftBukkit does.
+- **Multi-line chat:** `StallLang.chat` puts `prefix` on every line of a multi-line message. `lang.yml` is
+  config-version 3; `Migration.appendLine` adds the `/stall messages` help line to customized help lists.
+- **Verified:** 116 core and 12 Fabric tests pass. Real Paper 26.3 build 264 passes the server checks,
+  including new purchase-message gating, `/stall messages` and its tab completion, and token hints at air,
+  stone, off hand, plain paper and cancelled clicks with the cooldown. Folia 26.3 build 28 passes its checks.
+  A Fabric 26.3 dedicated server (Fabric API 0.161.0) boots and registers the command tree. In-game sale
+  messages and Fabric hints need the client round in `TESTING.md`.

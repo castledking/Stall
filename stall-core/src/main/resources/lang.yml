@@ -2,13 +2,14 @@
 #
 # Use `&` for colors and formatting (`&a` green, `&c` red, `&6` gold, `&7` gray, `&e` yellow, `&8` dark gray,
 # `&f` white, `&l` bold, `&o` italic, `&r` reset, or `&#RRGGBB` for hex colors).
-# Set any chat message to `""` to silence it.
+# Set any chat message to `""` to silence it. Any chat message can also be a list, for several lines.
 #
 # Missing keys are filled in on startup or `/stall admin reload`, and your own text is kept.
 # Keep config-version as it is: Stall uses it to update this file cleanly when new versions come out.
-config-version: 2
+config-version: 3
 
-# Optional prefix put in front of every chat message (for example, "&6[Stall] &r").
+# Optional prefix put in front of every chat message (for example, "&6[Stall] &r"), and in front of each
+# line of a message with several lines.
 prefix: ""
 
 # --- Token item ------------------------------------------------------------------------------------
@@ -123,6 +124,12 @@ shops:
   belongs-to: "&cThis shop belongs to {owner}."
   chest-join-blocked: "&cThat would join your chest onto {owner}'s shop. Sneak while placing it to keep it separate."
   extra-slots-newer: "&cThis shop's extra slots were saved by a newer version of Stall, so they can't be opened here."
+  # Sent when a player right-clicks with a Stall token in their main hand at air, or at a block that can't
+  # become a shop (anything but a barrel, chest, trapped chest, shulker box or a custom shop block).
+  # Sent at most once every 3 seconds. Use a list for several lines, or "" to send nothing.
+  token-hint:
+    - "&eThat's a Stall token."
+    - "&7Right-click a barrel or chest with it to make it your shop."
   removed-notify: "&eYour shop was removed. Its token is back in your inventory."
   removed-at-notify: "&eYour shop at {location} was removed. Its token is back in your inventory."
   join-reclaim-one: "&eA Stall token is waiting for you from removed shops. Use /stall reclaim to collect."
@@ -152,6 +159,7 @@ commands:
       - "&7/stall remove - remove the shop you're looking at"
       - "&7/stall reclaim - collect tokens from shops removed while you were away"
       - "&7/stall preview - see your own shops as a buyer does"
+      - "&7/stall messages [purchases|sales] - turn purchase or sale messages off or on"
     admin-lines:
       - "&7/stall list <player> - list another player's shops"
       - "&7/stall admin reload - reload config and language files"
@@ -192,6 +200,18 @@ commands:
     none: "&cYou have no tokens waiting."
     one: "&aHere's your Stall token back."
     many: "&aHere are your {count} Stall tokens back."
+
+  # /stall messages turns both kinds off, or back on if both are off; /stall messages purchases or
+  # /stall messages sales changes just one. Each player's choice is kept across restarts.
+  messages:
+    all-off: "&aPurchase and sale messages are off. Use /stall messages to turn them back on."
+    all-on: "&aPurchase and sale messages are on."
+    purchases-off: "&aYou won't get a message after each purchase. Use /stall messages purchases to turn it back on."
+    purchases-on: "&aYou'll get a message after each purchase again."
+    sales-off: "&aYou won't be told when someone buys from your shops. Use /stall messages sales to turn it back on."
+    sales-on: "&aYou'll be told when someone buys from your shops again."
+    # Added after the -on messages above when trades.notify-owner is false in config.yml.
+    sales-server-off: "&7This server doesn't send sale messages at the moment."
 
   preview:
     enabled: "&aYour own shops now open as they do for buyers. Use /stall preview again to stop."
