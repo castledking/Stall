@@ -443,7 +443,8 @@ final class StallCommands
         {
             return Optional.empty();
         }
-        return shops.shopAt(player.level(), blockHit.getBlockPos());
+        return shops.shopAt(player.level(), blockHit.getBlockPos())
+                .or(() -> shops.shopAtSign(player.level(), blockHit.getBlockPos()));
     }
 
     private static UUID resolvePlayerUuid(CommandSourceStack source, FabricShops shops, String playerName)

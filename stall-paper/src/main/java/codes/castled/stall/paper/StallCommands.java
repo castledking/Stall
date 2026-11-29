@@ -651,6 +651,6 @@ final class StallCommands implements CommandExecutor, TabCompleter
     private static Optional<Shop<ItemStack>> targetShop(Player player, PaperShops shops)
     {
         Block block = player.getTargetBlockExact(REACH);
-        return block == null ? Optional.empty() : shops.shopAt(block);
+        return block == null ? Optional.empty() : shops.shopAt(block).or(() -> shops.shopAtSign(block));
     }
 }

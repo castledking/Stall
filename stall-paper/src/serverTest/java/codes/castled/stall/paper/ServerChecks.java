@@ -137,6 +137,7 @@ public final class ServerChecks
         checkCommands(shops);
         if (!FoliaSupport.PRESENT) checkShop(shops);
         if (!FoliaSupport.PRESENT) checkMessages(shops);
+        if (!FoliaSupport.PRESENT) checkSignCreation(shops);
         if (!FoliaSupport.PRESENT)
         {
             checkContainers(shops);
@@ -147,6 +148,74 @@ public final class ServerChecks
         plugin.getLogger().info(FoliaSupport.PRESENT
                 ? "Checked Folia region ownership, item data, commands, large barrel storage, explosions and reconciliation; player GUI/trade checks require real players."
                 : "Checked native items, commands, menus, trades, message settings, token hints, chests, large barrels, stock protection, explosions and reconciliation.");
+    }
+
+    private static void checkSignCreation(PaperShops shops)
+    {
+        World world = Bukkit.getWorlds().getFirst();
+        Block barrel = world.getBlockAt(9, 80, 0);
+        Block sign = world.getBlockAt(9, 81, 0);
+        Block wallSign = world.getBlockAt(9, 80, -1);
+        barrel.setType(Material.BARREL);
+        sign.setType(Material.OAK_SIGN);
+        var text = (org.bukkit.block.Sign) sign.getState();
+        text.setLine(0, "[Stall]");
+        text.update();
+        var listener = new ShopListener(shops);
+        var storage = Bukkit.createInventory(null, 36);
+        Player denied = buyer(UUID.randomUUID(), world, barrel, storage, false);
+        Player owner = buyer(UUID.randomUUID(), world, barrel, storage, true);
+        try
+        {
+            shops.beginSign(denied, sign);
+            listener.onTokenUse(clickContainer(denied, barrel));
+            check(shops.shopAt(barrel).isEmpty(), "sign creation bypassed its permission");
+
+            shops.beginSign(owner, sign);
+            var protectedClick = clickContainer(owner, barrel);
+            protectedClick.setUseInteractedBlock(org.bukkit.event.Event.Result.DENY);
+            listener.onTokenUse(protectedClick);
+            check(shops.shopAt(barrel).isEmpty(), "sign creation bypassed a protected container");
+
+            listener.onTokenUse(clickContainer(owner, barrel));
+            Shop<ItemStack> created = shops.shopAtSign(sign).orElseThrow();
+            check(created.isOwner(owner.getUniqueId()) && !created.tokenConsumed(), "sign shop was not linked without a token");
+
+            var strangerBreak = new org.bukkit.event.block.BlockBreakEvent(sign, denied);
+            listener.onBreak(strangerBreak);
+            check(strangerBreak.isCancelled(), "non-owner was allowed to break a shop sign");
+
+            var ownerBreak = new org.bukkit.event.block.BlockBreakEvent(sign, owner);
+            listener.onBreak(ownerBreak);
+            check(!ownerBreak.isCancelled(), "owner was blocked from breaking their shop sign");
+            listener.onBroken(ownerBreak);
+            check(created.sign().isEmpty() && shops.shopAtSign(sign).isEmpty(), "breaking a shop sign did not unlink it");
+
+            // Relink the existing shop to a wall sign on its side.
+            wallSign.setType(Material.OAK_WALL_SIGN);
+            var wallText = (org.bukkit.block.Sign) wallSign.getState();
+            wallText.setLine(0, "[Stall]");
+            wallText.update();
+            shops.beginSign(owner, wallSign);
+            listener.onTokenUse(clickContainer(owner, barrel));
+            check(shops.shopAtSign(wallSign).filter(s -> s == created).isPresent(), "owner could not move shop sign to a wall sign");
+
+            shops.remove(created, owner, null);
+            check(shops.shopAtSign(wallSign).isEmpty(), "removed shop still used its sign");
+            check(PaperSignViews.isStallSign(wallSign), "removing the shop modified the real sign");
+        }
+        finally
+        {
+            wallSign.setType(Material.AIR);
+            sign.setType(Material.AIR);
+            barrel.setType(Material.AIR);
+        }
+    }
+
+    private static org.bukkit.event.player.PlayerInteractEvent clickContainer(Player player, Block container)
+    {
+        return new org.bukkit.event.player.PlayerInteractEvent(player, org.bukkit.event.block.Action.RIGHT_CLICK_BLOCK,
+                null, container, org.bukkit.block.BlockFace.UP, org.bukkit.inventory.EquipmentSlot.HAND);
     }
 
     private static void checkLifecycle(PaperShops shops)
@@ -538,6 +607,8 @@ public final class ServerChecks
             case "getEyeLocation", "getLocation" -> near.getLocation().add(0.5, 0.5, 0.5);
             case "getInventory" -> inventory;
             case "hasPermission" -> permitted;
+            case "getGameMode" -> org.bukkit.GameMode.SURVIVAL;
+            case "isSneaking" -> false;
             case "sendMessage" -> null;
             default -> throw new UnsupportedOperationException("player: " + method);
         });

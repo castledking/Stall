@@ -15,6 +15,7 @@ final class StallPermissions
 {
     static final String USE = "use";
     static final String CREATE = "create";
+    static final String CREATE_SIGN = "create.sign";
     static final String TOKEN = "token";
     static final String ADMIN = "admin";
     /** Barrel shops hold 54 slots of stock. A perk to hand out, so nobody has it by default. */
@@ -35,7 +36,7 @@ final class StallPermissions
         return switch (path)
         {
             case USE, CREATE, TOKEN -> subject.checkPermission(node, true);
-            case ADMIN, ShopLimits.UNLIMITED_PERMISSION -> subject.checkPermission(node, PermissionLevel.GAMEMASTERS);
+            case ADMIN, CREATE_SIGN, ShopLimits.UNLIMITED_PERMISSION -> subject.checkPermission(node, PermissionLevel.GAMEMASTERS);
             default -> subject.checkPermission(node, false);
         };
     }

@@ -28,6 +28,26 @@ Stall shops are real blocks with real stock. There is no client mod and no resou
 
 Shops can be barrels, chests, trapped chests or shulker boxes. A double chest is one shop with 54 slots of stock, and players with `stall.barrel.large` or `stall.shulker.large` get barrels or shulker boxes that hold 54 too.
 
+## Shop signs
+
+Players with `stall.create` and `stall.create.sign` can create a shop without a token. Write `[Stall]`
+on the front of a sign (standing, wall, or hanging), then right-click a supported container touching the
+sign within 30 seconds. The container click must be allowed by any claim or protection plugin. Click the
+linked sign to open the owner or buyer menu. The container still holds the stock and controls the shop's
+lifetime. Shop owners can break their linked sign to unlink it, or write `[Stall]` on a new adjacent sign
+and click their shop container to move the sign where they want it.
+
+Nearby players see the owner, unique listed reward items, and the number of matching items in stock.
+The item count alternates with a scrolling list. Token shops show the same information on a virtual
+wall sign attached to the front/side of the container first (fixed in place), or on top if no horizontal
+side is open. Stall sends the display separately to each player; it does not place blocks in the world.
+
+Set `signs.creation: false` to turn off creating shops from signs, `signs.display: false` to hide the
+formatted displays, or `signs.token-display: false` to hide just the virtual signs on token shops.
+Set `signs.scroll-items: false` to keep the item count steady, or tune `signs.scroll-step-ticks`,
+`signs.scroll-pause-ticks`, `signs.scroll-width`, `signs.selling-format`, and `signs.line-1`..`line-4`
+in `config.yml`, and `/stall admin reload` applies changes.
+
 ## Features
 
 - **Physical shops:** a shop is a vanilla barrel, chest, trapped chest or shulker box, and its contents are the shop's stock. Payments go into the same container.
@@ -87,6 +107,7 @@ On Fabric, the same permissions are checked through Fabric API's permission API,
 | --- | --- | --- |
 | `stall.use` | everyone | Open shops and buy from them. |
 | `stall.create` | everyone | Turn a barrel, chest or shulker box into a shop with a token. |
+| `stall.create.sign` | operators | Link a `[Stall]` sign to an adjacent container without spending a token. |
 | `stall.token` | everyone | Use `/stall token`. |
 | `stall.limit.<n>` | none | Own up to `n` shops, from 0 to 100. The highest tier you have wins. |
 | `stall.limit.unlimited` | op | Own any number of shops. |

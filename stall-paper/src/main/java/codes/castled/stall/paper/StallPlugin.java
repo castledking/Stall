@@ -89,6 +89,7 @@ public final class StallPlugin extends JavaPlugin
     {
         if (shops != null)
         {
+            shops.clearSignViews();
             shops.closeAll();
             shops.scheduler().stop();
             shops.stopStorage();

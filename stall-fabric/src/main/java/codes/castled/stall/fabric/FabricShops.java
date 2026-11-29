@@ -9,6 +9,7 @@ import codes.castled.stall.shop.PlayerSettings;
 import codes.castled.stall.shop.Shop;
 import codes.castled.stall.shop.ShopAnchor;
 import codes.castled.stall.shop.ShopLocation;
+import codes.castled.stall.shop.StallSigns;
 import codes.castled.stall.shop.ShopRegistry;
 import codes.castled.stall.shop.ShopViewers;
 import codes.castled.stall.shop.TokenReturns;
@@ -41,6 +42,7 @@ import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.ChestBlock;
 import net.minecraft.world.level.block.entity.BlockEntity;
+import net.minecraft.world.level.block.entity.SignBlockEntity;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.state.properties.ChestType;
 import net.minecraft.world.level.storage.LevelResource;
@@ -72,6 +74,8 @@ final class FabricShops
     /** Holding right-click repeats it every 4 ticks; the token hint goes out at most this often. */
     private static final long TOKEN_HINT_COOLDOWN_TICKS = 60;
 
+    private final StallSigns signs = new StallSigns();
+    private final FabricSignViews signViews = new FabricSignViews(this);
     private final ShopRegistry<ItemStack> registry = new ShopRegistry<>();
     private final TradePlanner<ItemStack> planner = new TradePlanner<>(FabricStackRules.INSTANCE);
     private final OfferEditor<ItemStack> editor = new OfferEditor<>(FabricStackRules.INSTANCE);
@@ -396,6 +400,7 @@ final class FabricShops
     /** Writes every change still waiting. Runs as the server stops. */
     void stopStorage()
     {
+        signViews.clear();
         for (StallMenu menu : viewers.all())
         {
             menu.viewer().closeContainer();
@@ -456,11 +461,135 @@ final class FabricShops
 
     // --- Making and removing shops ----------------------------------------------------------------
 
-    /**
-     * Turns the container at {@code pos} into {@code player}'s shop with the token they hold, then opens
-     * the owner menu. Protection mods have already allowed the click by the time this runs.
-     */
+    void beginSign(ServerPlayer player, SignBlockEntity sign)
+    {
+        if (player.isSpectator() || !FabricSignViews.isStallSign(sign)) return;
+        ShopLocation location = locate(player.level(), sign.getBlockPos());
+        if (registry.atSign(location).isPresent()) return;
+        boolean canCreate = config.signCreation()
+                && StallPermissions.has(player, StallPermissions.CREATE_SIGN)
+                && StallPermissions.has(player, StallPermissions.CREATE);
+        boolean canRelink = config.signDisplay() && hasAdjacentOwnedShop(player, sign.getBlockPos());
+        if (!canCreate && !canRelink)
+        {
+            if (config.signCreation()) FabricText.send(player, lang.chat("shops.sign-permission"));
+            return;
+        }
+        signs.begin(player.getUUID(), location);
+        FabricText.send(player, lang.chat("shops.sign-adjacent"));
+    }
+
+    private boolean hasAdjacentOwnedShop(ServerPlayer player, BlockPos sign)
+    {
+        boolean admin = StallPermissions.has(player, StallPermissions.ADMIN);
+        for (var dir : net.minecraft.core.Direction.values())
+        {
+            var shop = shopAt(player.level(), sign.relative(dir));
+            if (shop.isPresent() && (shop.get().isOwner(player.getUUID()) || admin)) return true;
+        }
+        return false;
+    }
+
+    boolean relinkSign(ServerPlayer player, ServerLevel level, Shop<ItemStack> shop, BlockPos container)
+    {
+        if (!config.signDisplay() && !config.signCreation()) return false;
+        ShopLocation pos = signs.takeAdjacent(player.getUUID(), locate(level, container));
+        if (pos == null)
+        {
+            var connected = FabricContainers.connected(container, level.getBlockState(container));
+            if (connected.isPresent()) pos = signs.takeAdjacent(player.getUUID(), locate(level, connected.get()));
+        }
+        if (pos == null) return false;
+        if (!(level.getBlockEntity(new BlockPos(pos.x(), pos.y(), pos.z())) instanceof SignBlockEntity sign)
+                || !FabricSignViews.isStallSign(sign)
+                || registry.atSign(pos).filter(other -> other != shop).isPresent())
+        {
+            FabricText.send(player, lang.chat("shops.sign-invalid"));
+            return true;
+        }
+        if (registry.setSign(shop, pos))
+        {
+            save(shop);
+            FabricText.send(player, lang.chat("shops.sign-linked"));
+        }
+        return true;
+    }
+
+    void unlinkSign(Level level, BlockPos sign)
+    {
+        registry.atSign(locate(level, sign)).ifPresent(shop ->
+        {
+            if (registry.clearSign(shop)) save(shop);
+        });
+    }
+
+    boolean finishSign(ServerPlayer player, ServerLevel level, BlockPos container)
+    {
+        if (!config.signCreation()) return false;
+        BlockPos anchor = container;
+        ShopLocation pos = signs.takeAdjacent(player.getUUID(), locate(level, anchor));
+        if (pos == null)
+        {
+            var connected = FabricContainers.connected(container, level.getBlockState(container));
+            if (connected.isPresent())
+            {
+                anchor = connected.get();
+                pos = signs.takeAdjacent(player.getUUID(), locate(level, anchor));
+            }
+        }
+        if (pos == null) return false;
+        if (!StallPermissions.has(player, StallPermissions.CREATE_SIGN))
+        {
+            FabricText.send(player, lang.chat("shops.sign-permission"));
+        }
+        else if (!(level.getBlockEntity(new BlockPos(pos.x(), pos.y(), pos.z())) instanceof SignBlockEntity sign)
+                || !FabricSignViews.isStallSign(sign) || registry.atSign(pos).isPresent())
+        {
+            FabricText.send(player, lang.chat("shops.sign-invalid"));
+        }
+        else
+        {
+            create(player, level, anchor, ItemStack.EMPTY, pos);
+        }
+        return true;
+    }
+
+    Optional<Shop<ItemStack>> shopAtSign(Level level, BlockPos pos)
+    {
+        return registry.atSign(locate(level, pos)).filter(shop -> level.getBlockEntity(pos) instanceof SignBlockEntity sign
+                && FabricSignViews.isStallSign(sign));
+    }
+
+    boolean useShopSign(ServerPlayer player, ServerLevel level, BlockPos pos)
+    {
+        var found = shopAtSign(level, pos);
+        if (found.isEmpty()) return false;
+        var shop = found.get();
+        reconcile(level, shop);
+        if (!registry.isCurrent(shop)) return false;
+        if (!isActive(level, shop)) FabricText.send(player, lang.chat("shops.paused"));
+        else if (!isPreviewing(player.getUUID()) && (shop.isOwner(player.getUUID()) || StallPermissions.has(player, StallPermissions.ADMIN)))
+            openOwnerMenu(player, shop);
+        else if (StallPermissions.has(player, StallPermissions.USE)) openBuyerMenu(player, shop);
+        else FabricText.send(player, lang.chat("shops.no-use-permission"));
+        return true;
+    }
+
+    void refreshSignViews(MinecraftServer server)
+    {
+        long tick = server.getTickCount();
+        if (tick % Math.min(StallSigns.UPDATE_TICKS, config.signScrollStepTicks()) == 0)
+        {
+            for (ServerPlayer player : server.getPlayerList().getPlayers()) signViews.refresh(player, tick);
+        }
+    }
+
     void create(ServerPlayer player, ServerLevel level, BlockPos pos, ItemStack token)
+    {
+        create(player, level, pos, token, null);
+    }
+
+    private void create(ServerPlayer player, ServerLevel level, BlockPos pos, ItemStack token, ShopLocation sign)
     {
         BlockState state = level.getBlockState(pos);
         BlockEntity container = level.getBlockEntity(pos);
@@ -513,10 +642,11 @@ final class FabricShops
             return;
         }
 
-        boolean consumed = !player.hasInfiniteMaterials() || current.consumeTokenInCreative();
+        boolean consumed = sign == null && (!player.hasInfiniteMaterials() || current.consumeTokenInCreative());
         Shop<ItemStack> shop = new Shop<>(UUID.randomUUID(), player.getUUID(), player.getPlainTextName(),
                 locate(level, pos), consumed);
         shop.setContainer(containerId);
+        if (sign != null) shop.setSign(sign);
         boolean large = grantLargeStock(player, shop, state);
         registry.add(shop);
         ShopMarkers.stamp(container, shop);
@@ -767,6 +897,8 @@ final class FabricShops
 
     void forget(UUID player)
     {
+        signs.forget(player);
+        signViews.forget(player);
         throttle.forget(player);
         tokenHints.forget(player);
         buyerPreview.remove(player);

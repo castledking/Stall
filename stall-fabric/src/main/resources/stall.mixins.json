@@ -5,7 +5,8 @@
   "mixins": [
     "ChestBlockMixin",
     "HopperBlockEntityMixin",
-    "ServerExplosionMixin"
+    "ServerExplosionMixin",
+    "SignBlockEntityMixin"
   ],
   "injectors": {
     "defaultRequire": 1

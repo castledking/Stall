@@ -34,6 +34,30 @@ public final class Shop<I>
     /** Every shop saved before chests is a barrel. */
     private volatile String container = ShopContainers.BARREL;
     private volatile boolean largeStock;
+    private volatile ShopLocation sign;
+
+    public Optional<ShopLocation> sign()
+    {
+        return Optional.ofNullable(sign);
+    }
+
+    /** Links this shop to an adjacent sign (within distance 2 for the second half of a double chest). */
+    public void setSign(ShopLocation sign)
+    {
+        long distance = Math.abs((long) location.x() - sign.x())
+                + Math.abs((long) location.y() - sign.y())
+                + Math.abs((long) location.z() - sign.z());
+        if (!location.world().equals(sign.world()) || distance < 1 || distance > 2)
+        {
+            throw new IllegalArgumentException("Shop sign must be adjacent to its container");
+        }
+        this.sign = sign;
+    }
+
+    public void clearSign()
+    {
+        this.sign = null;
+    }
 
     /**
      * @param tokenConsumed whether making the shop used up a token, which is then handed back when the

@@ -4,6 +4,7 @@ import codes.castled.stall.menu.RemoveConfirmation;
 import codes.castled.stall.shop.Shop;
 import codes.castled.stall.shop.ShopContainers;
 import codes.castled.stall.shop.ShopLimits;
+import codes.castled.stall.shop.StallSigns;
 import codes.castled.stall.shop.Tokens;
 import codes.castled.stall.store.StoreLog;
 
@@ -29,6 +30,26 @@ public final class StallConfig
     private static final String TEMPLATE = readBundled(FILE_NAME);
     private static final List<Migration> MIGRATIONS = List.of();
     private static final StallConfig DEFAULTS = new StallConfig(ConfigFile.defaults(TEMPLATE), null);
+
+    private final boolean signCreation;
+    private final boolean signDisplay;
+    private final boolean tokenSignDisplay;
+    private final boolean scrollSignItems;
+    private final int signScrollStepTicks;
+    private final int signScrollPauseTicks;
+    private final int signScrollWidth;
+    private final String signSellingFormat;
+    private final List<String> signLines;
+
+    public boolean signCreation() { return signCreation; }
+    public boolean signDisplay() { return signDisplay; }
+    public boolean tokenSignDisplay() { return tokenSignDisplay; }
+    public boolean scrollSignItems() { return scrollSignItems; }
+    public int signScrollStepTicks() { return signScrollStepTicks; }
+    public int signScrollPauseTicks() { return signScrollPauseTicks; }
+    public int signScrollWidth() { return signScrollWidth; }
+    public String signSellingFormat() { return signSellingFormat; }
+    public List<String> signLines() { return signLines; }
 
     private final int defaultShopLimit;
     private final int maxLimitTier;
@@ -72,6 +93,18 @@ public final class StallConfig
 
     private StallConfig(Map<String, Object> values, StoreLog log)
     {
+        this.signCreation = bool(values, "signs.creation", true);
+        this.signDisplay = bool(values, "signs.display", true);
+        this.tokenSignDisplay = bool(values, "signs.token-display", true);
+        this.scrollSignItems = bool(values, "signs.scroll-items", true);
+        this.signScrollStepTicks = clamped(values, "signs.scroll-step-ticks", StallSigns.DEFAULT_SCROLL_STEP_TICKS, 1, 200, log);
+        this.signScrollPauseTicks = clamped(values, "signs.scroll-pause-ticks", StallSigns.DEFAULT_SCROLL_PAUSE_TICKS, 0, 1200, log);
+        this.signScrollWidth = clamped(values, "signs.scroll-width", StallSigns.DEFAULT_SCROLL_WIDTH, 4, 32, log);
+        this.signSellingFormat = string(values, "signs.selling-format", "Selling {item_list}");
+        this.signLines = List.of(signLine(values, "signs.line-1", "&a[Stall]"),
+                signLine(values, "signs.line-2", "&0{owner}"),
+                signLine(values, "signs.line-3", "&0{items} Item(s)"),
+                signLine(values, "signs.line-4", "&0Stock: {stock}"));
         this.defaultShopLimit = clamped(values, "shops.default-limit", ShopLimits.DEFAULT_LIMIT, 0, 1000, log);
         this.maxLimitTier = clamped(values, "shops.max-limit-tier", ShopLimits.HIGHEST_TIER, 1, 1000, log);
         this.maxOffers = clamped(values, "shops.max-offers", Shop.MAX_OFFERS, 1, Shop.MAX_OFFERS, log);
@@ -519,6 +552,11 @@ public final class StallConfig
     private static boolean bool(Map<String, Object> values, String path, boolean fallback)
     {
         return values.get(path) instanceof Boolean value ? value : fallback;
+    }
+
+    private static String signLine(Map<String, Object> values, String key, String fallback)
+    {
+        return values.get(key) instanceof String line ? line : fallback;
     }
 
     private static String string(Map<String, Object> values, String path, String fallback)

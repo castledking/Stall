@@ -43,12 +43,13 @@ import java.util.UUID;
  * <p>A shop is written with the oldest schema that can hold it. Schema 1 is a barrel with two items on each
  * side of every offer, which Stall 1.0.0 reads. A chest, a third reward or a large barrel needs schema 2,
  * which older versions leave alone instead of misreading: they would move a three-reward shop aside as
- * broken, and treat a chest as a barrel that had gone missing.
+ * broken, and treat a chest as a barrel that had gone missing. A shop linked to a sign needs schema 3.
  */
 public final class ShopCodec<I>
 {
     /** The newest version of the format, read and written. Files from a newer version are left alone. */
-    public static final int SCHEMA = 2;
+    public static final int SCHEMA = 3;
+    private static final int CONTAINER_SCHEMA = 2;
 
     /** The version Stall 1.0.0 reads: a barrel, and at most two items on each side of an offer. */
     static final int FIRST_SCHEMA = 1;
@@ -75,6 +76,13 @@ public final class ShopCodec<I>
         place.addProperty("y", location.y());
         place.addProperty("z", location.z());
         json.add("location", place);
+        shop.sign().ifPresent(sign -> {
+            JsonObject signPos = new JsonObject();
+            signPos.addProperty("x", sign.x());
+            signPos.addProperty("y", sign.y());
+            signPos.addProperty("z", sign.z());
+            json.add("sign", signPos);
+        });
 
         json.addProperty("container", shop.container());
         if (shop.largeStock())
@@ -106,7 +114,8 @@ public final class ShopCodec<I>
         boolean needsNewer = !ShopContainers.BARREL.equals(shop.container()) || shop.largeStock()
                 || shop.offers().stream().anyMatch(offer -> offer.rewards().get(OfferSlots.REWARD_SLOTS - 1) != null)
                 || shop.preservedOffers().stream().anyMatch(ShopCodec::hasThirdReward);
-        return needsNewer ? SCHEMA : FIRST_SCHEMA;
+        if (shop.sign().isPresent()) return SCHEMA;
+        return needsNewer ? CONTAINER_SCHEMA : FIRST_SCHEMA;
     }
 
     /** Whether a preserved offer, kept as saved, lists more rewards than Stall 1.0.0 reads. */
@@ -151,6 +160,12 @@ public final class ShopCodec<I>
                     location,
                     json.get("tokenConsumed").getAsBoolean(),
                     Instant.parse(json.get("created").getAsString()));
+            JsonObject sign = schema >= SCHEMA ? json.getAsJsonObject("sign") : null;
+            if (sign != null)
+            {
+                shop.setSign(new ShopLocation(location.world(), sign.get("x").getAsInt(),
+                        sign.get("y").getAsInt(), sign.get("z").getAsInt()));
+            }
             JsonElement container = json.get("container");
             if (container != null && !container.isJsonNull())
             {

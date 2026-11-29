@@ -98,6 +98,10 @@ public final class ShopPersistence<I> implements AutoCloseable
                 {
                     throw new ShopDataException("another shop is already at " + shop.location(), null);
                 }
+                if (shop.sign().flatMap(registry::atSign).isPresent())
+                {
+                    throw new ShopDataException("another shop already uses the sign at " + shop.sign().orElseThrow(), null);
+                }
                 registry.add(shop);
                 loaded++;
                 unreadable += decoded.unreadableOffers();

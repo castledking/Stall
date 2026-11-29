@@ -18,6 +18,9 @@ permissions:
   stall.create:
     description: Turn a container into a shop.
     default: true
+  stall.create.sign:
+    description: Create a shop from a [Stall] sign without spending a token.
+    default: op
   stall.token:
     description: Use /stall token.
     default: true

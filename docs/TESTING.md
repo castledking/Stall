@@ -163,3 +163,26 @@ Set `trades.notify-owner: true` in `config.yml` for the sale checks and `/stall 
       `shops.token-hint` three lines: every line has the prefix. Set it to `""`: nothing is sent.
 - [ ] Start 1.0.3's `lang.yml` (config-version 2, with your own help lines) on this build: the file moves to
       config-version 3, keeps your lines, adds the `/stall messages` help line and keeps a `lang.yml.bak`.
+
+## Shop signs and displays
+
+Run on Fabric and Spigot/Paper (and Folia if available) with two vanilla clients, an owner and a buyer.
+Server-side checks already cover the permission refusal, a protected container, linking without a token
+and removal leaving the real sign alone; these cover what only a client shows.
+
+- [ ] Without `stall.create.sign`, write `[Stall]` on a sign: the permission message appears and clicking
+      a container does nothing special. With it, write `[Stall]` and right-click a touching barrel within
+      30 seconds: a shop opens, no token is used, and removing it hands no token back.
+- [ ] Click a container that is not touching the sign, or wait 30 seconds: no shop is made. Inside a claim
+      where you cannot open containers, the claim plugin refuses the click and no shop is made.
+- [ ] Both players see `[Stall]`, the owner's name, the item count and the stock on the linked sign. After
+      three seconds the count line scrolls "Selling …" with every listed reward item, then repeats.
+      Clicking the sign opens the owner menu for the owner and the buyer menu for the buyer.
+- [ ] A token shop with air above it shows the same text on a sign only clients see. Walk away (over 12
+      blocks) and back: the virtual sign disappears and returns; placing a block above hides it.
+- [ ] Change offers and stock: the count, list and stock follow within a second for both players.
+- [ ] Set `signs.display: false`, `/stall admin reload`: real signs show their written text again and no
+      virtual signs appear. Restore it, set `signs.token-display: false`: only the virtual signs go.
+      `signs.scroll-items: false` keeps the count steady; `signs.creation: false` stops new sign shops.
+- [ ] Edit `signs.line-1`..`line-4` (move `{items}` to another line, change colors) and reload: the new
+      layout shows and scrolling follows the `{items}` line.

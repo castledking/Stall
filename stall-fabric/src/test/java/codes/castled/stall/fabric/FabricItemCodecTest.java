@@ -44,6 +44,16 @@ class FabricItemCodecTest
         affected.clear();
         assertTrue(affected.isEmpty());
     }
+    @Test
+    void virtualSignTextCanBeWrittenWithoutAWorld()
+    {
+        var sign = new net.minecraft.world.level.block.entity.SignBlockEntity(net.minecraft.core.BlockPos.ZERO,
+                net.minecraft.world.level.block.Blocks.OAK_SIGN.defaultBlockState());
+        FabricSignText.write(sign, List.of(Component.literal("[Stall]"), Component.literal("Steve"),
+                Component.literal("2 Item(s)"), Component.literal("Stock: 64")));
+        assertEquals("[Stall]", FabricSignText.header(sign));
+    }
+
     /** {id: "minecraft:emerald", count: 1, DataVersion: 5023}, Minecraft 26.3's data version. */
     private static final String PAPER_EMERALD = "H4sIAAAAAAAC/+NiYOBgYMpMYRDMzcxLTS5KTCuxSs1NLUrMSWFmYE3OL80rYWBgYGRm4HZJLEkMSy0qzszPY2AQns8AAGNYAo06AAAA";
 

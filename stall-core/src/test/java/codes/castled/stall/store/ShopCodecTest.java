@@ -47,6 +47,27 @@ class ShopCodecTest
     }
 
     @Test
+    void aSignShopKeepsItsLinkAndDoesNotRefundAToken() throws ShopDataException
+    {
+        ShopLocation container = new ShopLocation("minecraft:overworld", 16, 64, -1);
+        ShopLocation sign = new ShopLocation(container.world(), 15, 64, -1);
+        Shop<Item> shop = new Shop<>(UUID.randomUUID(), UUID.randomUUID(), "Steve", container, false);
+        shop.setSign(sign);
+
+        JsonObject saved = codec.encode(shop);
+        assertEquals(3, saved.get("schema").getAsInt());
+        Shop<Item> loaded = codec.decode(saved).shop();
+        assertEquals(sign, loaded.sign().orElseThrow());
+        assertFalse(loaded.tokenConsumed());
+        var registry = new codes.castled.stall.shop.ShopRegistry<Item>();
+        registry.add(loaded);
+        assertEquals(loaded, registry.atSign(sign).orElseThrow());
+        assertEquals(List.of(loaded), registry.nearby(sign.world(), sign.x(), sign.y(), sign.z(), 1));
+        assertTrue(registry.remove(loaded));
+        assertTrue(registry.atSign(sign).isEmpty());
+    }
+
+    @Test
     void emptySlotsKeepTheirPlaces()
     {
         Shop<Item> shop = shop();

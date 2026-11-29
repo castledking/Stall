@@ -89,7 +89,7 @@ public final class ShopProtection
         java.util.ArrayList<BlockPos> affected = new java.util.ArrayList<>(blocks);
         if (shops != null && shops.config().protectExplosions())
         {
-            affected.removeIf(pos -> shops.shopAt(level, pos).isPresent());
+            affected.removeIf(pos -> shops.shopAt(level, pos).isPresent() || shops.shopAtSign(level, pos).isPresent());
         }
         return affected;
     }

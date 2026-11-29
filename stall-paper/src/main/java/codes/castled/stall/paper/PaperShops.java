@@ -12,6 +12,7 @@ import codes.castled.stall.shop.Shop;
 import codes.castled.stall.shop.ShopAnchor;
 import codes.castled.stall.shop.ShopLimits;
 import codes.castled.stall.shop.ShopLocation;
+import codes.castled.stall.shop.StallSigns;
 import codes.castled.stall.shop.ShopRegistry;
 import codes.castled.stall.shop.ShopViewers;
 import codes.castled.stall.shop.TokenReturns;
@@ -66,6 +67,9 @@ final class PaperShops
     private static final double MAX_DISTANCE_SQUARED = 9.0 * 9.0;
 
     private final Plugin plugin;
+    private final StallSigns signs = new StallSigns();
+    private final PaperSignViews signViews = new PaperSignViews(this);
+
     private final ShopRegistry<ItemStack> registry = new ShopRegistry<>();
     private final TradePlanner<ItemStack> planner = new TradePlanner<>(PaperStackRules.INSTANCE);
     private final OfferEditor<ItemStack> editor = new OfferEditor<>(PaperStackRules.INSTANCE);
@@ -205,6 +209,7 @@ final class PaperShops
     {
         long tick = currentTick.incrementAndGet();
         if (tick % 5 == 0) closeInvalidMenus();
+        if (tick % Math.min(StallSigns.UPDATE_TICKS, config.signScrollStepTicks()) == 0) signViews.tick(tick);
         if (tick % config.menuRefreshTicks() == 0) refreshOpenMenus();
         if (tick % 200 == 0) sweep();
     }
@@ -522,11 +527,133 @@ final class PaperShops
 
     // --- Making and removing shops ----------------------------------------------------------------
 
+    void beginSign(Player player, Block sign)
+    {
+        if (registry.atSign(locate(sign)).isPresent()) return;
+        boolean canCreate = config.signCreation()
+                && player.hasPermission("stall.create.sign") && player.hasPermission("stall.create");
+        boolean canRelink = config.signDisplay() && hasAdjacentOwnedShop(player, sign);
+        if (!canCreate && !canRelink)
+        {
+            if (config.signCreation()) BukkitItems.send(player, lang.chat("shops.sign-permission"));
+            return;
+        }
+        signs.begin(player.getUniqueId(), locate(sign));
+        BukkitItems.send(player, lang.chat("shops.sign-adjacent"));
+    }
+
+    private boolean hasAdjacentOwnedShop(Player player, Block sign)
+    {
+        boolean admin = player.hasPermission("stall.admin");
+        for (var face : new org.bukkit.block.BlockFace[] {
+                org.bukkit.block.BlockFace.NORTH, org.bukkit.block.BlockFace.SOUTH,
+                org.bukkit.block.BlockFace.EAST, org.bukkit.block.BlockFace.WEST,
+                org.bukkit.block.BlockFace.UP, org.bukkit.block.BlockFace.DOWN})
+        {
+            Block neighbor = sign.getRelative(face);
+            if (!FoliaSupport.owns(neighbor.getWorld(), neighbor.getX() >> 4, neighbor.getZ() >> 4)) continue;
+            var shop = shopAt(neighbor);
+            if (shop.isPresent() && (shop.get().isOwner(player.getUniqueId()) || admin)) return true;
+        }
+        return false;
+    }
+
+    boolean relinkSign(Player player, Shop<ItemStack> shop, Block container)
+    {
+        if (!config.signDisplay() && !config.signCreation()) return false;
+        ShopLocation pos = signs.takeAdjacent(player.getUniqueId(), locate(container));
+        if (pos == null)
+        {
+            var connected = PaperContainers.connected(container);
+            if (connected.isPresent()) pos = signs.takeAdjacent(player.getUniqueId(), locate(connected.get()));
+        }
+        if (pos == null) return false;
+        Block sign = PaperSignViews.loadedBlock(container.getWorld(), pos);
+        if (sign == null || !PaperSignViews.isStallSign(sign)
+                || registry.atSign(pos).filter(other -> other != shop).isPresent())
+        {
+            BukkitItems.send(player, lang.chat("shops.sign-invalid"));
+            return true;
+        }
+        if (registry.setSign(shop, pos))
+        {
+            save(shop);
+            BukkitItems.send(player, lang.chat("shops.sign-linked"));
+        }
+        return true;
+    }
+
+    void unlinkSign(Block sign)
+    {
+        registry.atSign(locate(sign)).ifPresent(shop ->
+        {
+            if (registry.clearSign(shop)) save(shop);
+        });
+    }
+
+    boolean finishSign(Player player, Block container)
+    {
+        if (!config.signCreation()) return false;
+        Block anchor = container;
+        ShopLocation pos = signs.takeAdjacent(player.getUniqueId(), locate(anchor));
+        if (pos == null)
+        {
+            var connected = PaperContainers.connected(container);
+            if (connected.isPresent())
+            {
+                anchor = connected.get();
+                pos = signs.takeAdjacent(player.getUniqueId(), locate(anchor));
+            }
+        }
+        if (pos == null) return false;
+        Block sign = PaperSignViews.loadedBlock(container.getWorld(), pos);
+        if (!player.hasPermission("stall.create.sign"))
+        {
+            BukkitItems.send(player, lang.chat("shops.sign-permission"));
+        }
+        else if (sign == null || !PaperSignViews.isStallSign(sign) || registry.atSign(pos).isPresent())
+        {
+            BukkitItems.send(player, lang.chat("shops.sign-invalid"));
+        }
+        else
+        {
+            create(player, anchor, pos);
+        }
+        return true;
+    }
+
+    Optional<Shop<ItemStack>> shopAtSign(Block sign)
+    {
+        return registry.atSign(locate(sign)).filter(shop -> PaperSignViews.isStallSign(sign));
+    }
+
+    boolean useShopSign(Player player, Block sign)
+    {
+        var found = shopAtSign(sign);
+        if (found.isEmpty()) return false;
+        var shop = found.get();
+        reconcile(shop);
+        if (!registry.isCurrent(shop)) return false;
+        if (!isActive(shop)) BukkitItems.send(player, lang.chat("shops.paused"));
+        else if (!isPreviewing(player.getUniqueId()) && (shop.isOwner(player.getUniqueId()) || player.hasPermission("stall.admin")))
+            openOwnerMenu(player, shop);
+        else if (player.hasPermission("stall.use")) openBuyerMenu(player, shop);
+        else BukkitItems.send(player, lang.chat("shops.no-use-permission"));
+        return true;
+    }
+
+    void clearSignViews() { signViews.clear(); }
+
     /**
      * Turns the container at {@code block} into {@code player}'s shop with the token in their main hand,
      * then opens the owner menu. Protection plugins have already allowed the click by the time this runs.
      */
     void create(Player player, Block block)
+    {
+        create(player, block, null);
+    }
+
+    private void create(Player player, Block block, ShopLocation sign)
     {
         if (!FoliaSupport.owns(player) || !FoliaSupport.owns(block.getWorld(), block.getX() >> 4, block.getZ() >> 4)) return;
         StallConfig current = config;
@@ -575,9 +702,10 @@ final class PaperShops
             return;
         }
 
-        boolean consumed = player.getGameMode() != GameMode.CREATIVE || current.consumeTokenInCreative();
+        boolean consumed = sign == null && (player.getGameMode() != GameMode.CREATIVE || current.consumeTokenInCreative());
         Shop<ItemStack> shop = new Shop<>(UUID.randomUUID(), player.getUniqueId(), player.getName(), locate(block), consumed);
         shop.setContainer(containerId);
+        if (sign != null) shop.setSign(sign);
         boolean large = customSpec.isEmpty() && grantLargeStock(player, shop, block);
         registry.add(shop);
         PaperMarkers.stamp(block, shop);
@@ -859,6 +987,8 @@ final class PaperShops
 
     void forget(UUID player)
     {
+        signs.forget(player);
+        signViews.forget(player);
         throttle.forget(player);
         tokenHints.forget(player);
         buyerPreview.remove(player);

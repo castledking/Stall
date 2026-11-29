@@ -14,6 +14,12 @@ public record ShopLocation(String world, int x, int y, int z)
         Objects.requireNonNull(world, "world");
     }
 
+    public boolean isAdjacentTo(ShopLocation other)
+    {
+        return world.equals(other.world) && Math.abs((long) x - other.x)
+                + Math.abs((long) y - other.y) + Math.abs((long) z - other.z) == 1;
+    }
+
     @Override
     public String toString()
     {

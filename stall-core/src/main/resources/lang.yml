@@ -108,6 +108,10 @@ trades:
 
 # --- Creating, using and removing shops ------------------------------------------------------------
 shops:
+  sign-adjacent: "&aRight-click an adjacent shop container within 30 seconds to link it to this sign."
+  sign-linked: "&aThis shop's sign is now linked here."
+  sign-permission: "&cYou don't have permission to create a stall from a sign."
+  sign-invalid: "&cThe shop sign is no longer available. Write [Stall] on the sign again."
   created: "&aThis {container} is now your shop. Set up its offers here; sneak and right-click it with an empty hand to come back."
   created-large: "&aThis {container} is now your shop, with 54 slots of stock. Set up its offers here; sneak and right-click it with an empty hand to come back."
   reactivated: "&aThis shop was paused because its {container} lost its Stall marker. It's open again."

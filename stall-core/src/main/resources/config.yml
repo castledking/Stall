@@ -53,6 +53,29 @@ shops:
   #       size: 27
   custom-blocks: {}
 
+# --- Shop signs ------------------------------------------------------------------------------------
+signs:
+  # Players with stall.create.sign can write [Stall] on a sign and click an adjacent container.
+  creation: true
+  # Show the formatted sign text to nearby players. Turning this off leaves real signs usable.
+  display: true
+  # Show a client-side sign above token shops when the block above is empty.
+  token-display: true
+  # Alternate the {items} line between the count and a scrolling list of the reward items.
+  scroll-items: true
+  # Ticks between each character shift while scrolling (20 ticks = 1 second).
+  scroll-step-ticks: 10
+  # Ticks to show the item count before scrolling starts.
+  scroll-pause-ticks: 60
+  # Visible character width of the scrolling window.
+  scroll-width: 14
+  # The scrolling text, without color codes: it uses the color of the {items} line.
+  selling-format: "Selling {item_list}"
+  line-1: "&a[Stall]"
+  line-2: "&0{owner}"
+  line-3: "&0{items} Item(s)"
+  line-4: "&0Stock: {stock}"
+
 # --- Protection ------------------------------------------------------------------------------------
 protection:
   # Keep explosions from destroying shop containers.

@@ -41,6 +41,17 @@ final class ShopListener implements Listener
         this.shops = shops;
     }
 
+    @SuppressWarnings("deprecation")
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    void onSignChange(org.bukkit.event.block.SignChangeEvent event)
+    {
+        if (event.getSide() == org.bukkit.block.sign.Side.FRONT
+                && codes.castled.stall.shop.StallSigns.isHeader(event.getLine(0)))
+        {
+            shops.beginSign(event.getPlayer(), event.getBlock());
+        }
+    }
+
     /**
      * Opens the shop menus. Runs at {@code LOWEST}, before protection plugins such as GriefPrevention,
      * so buyers can use shops inside claims they are not trusted in. Cancelling the click keeps the
@@ -60,6 +71,11 @@ final class ShopListener implements Listener
             return;
         }
         if (!FoliaSupport.owns(block.getWorld(), block.getX() >> 4, block.getZ() >> 4))
+        {
+            event.setCancelled(true);
+            return;
+        }
+        if (shops.useShopSign(player, block))
         {
             event.setCancelled(true);
             return;
@@ -122,13 +138,13 @@ final class ShopListener implements Listener
         }
     }
 
-    /** Protect only shop blocks; the rest of the explosion behaves normally. */
+    /** Protect only shop blocks and their linked signs; the rest of the explosion behaves normally. */
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     void onEntityExplosion(EntityExplodeEvent event)
     {
         if (shops.config().protectExplosions())
         {
-            event.blockList().removeIf(block -> shops.shopAt(block).isPresent());
+            event.blockList().removeIf(block -> shops.shopAt(block).isPresent() || shops.shopAtSign(block).isPresent());
         }
     }
 
@@ -137,7 +153,7 @@ final class ShopListener implements Listener
     {
         if (shops.config().protectExplosions())
         {
-            event.blockList().removeIf(block -> shops.shopAt(block).isPresent());
+            event.blockList().removeIf(block -> shops.shopAt(block).isPresent() || shops.shopAtSign(block).isPresent());
         }
     }
 
@@ -246,12 +262,22 @@ final class ShopListener implements Listener
                 shops.reactivate(player, shop);
                 return;
             }
+            if (manager && !player.isSneaking() && shops.relinkSign(player, shop, block))
+            {
+                event.setCancelled(true);
+                return;
+            }
             // The owner restocking: a large barrel opens as one 54-slot view instead of the barrel's own 27.
             if (owner && active && !player.isSneaking() && shops.grantLargeStock(player, shop, block)
                     && shops.openStock(player, shop))
             {
                 event.setCancelled(true);
             }
+            return;
+        }
+        if (!player.isSneaking() && shops.finishSign(player, block))
+        {
+            event.setCancelled(true);
             return;
         }
         if (!PaperTokens.isToken(event.getItem()))
@@ -344,9 +370,19 @@ final class ShopListener implements Listener
     {
         Optional<Shop<ItemStack>> shop = shops.shopAt(event.getBlock());
         Player player = event.getPlayer();
-        if (shop.isEmpty() || shop.get().isOwner(player.getUniqueId()) || player.hasPermission("stall.admin"))
+        if (shop.isEmpty())
         {
-            if (shop.isPresent() && PaperContainers.isShulkerBox(event.getBlock())
+            Optional<Shop<ItemStack>> signShop = shops.shopAtSign(event.getBlock());
+            if (signShop.isPresent() && !signShop.get().isOwner(player.getUniqueId()) && !player.hasPermission("stall.admin"))
+            {
+                event.setCancelled(true);
+                BukkitItems.send(player, shops.lang().chat("shops.belongs-to", "owner", signShop.get().ownerName()));
+            }
+            return;
+        }
+        if (shop.get().isOwner(player.getUniqueId()) || player.hasPermission("stall.admin"))
+        {
+            if (PaperContainers.isShulkerBox(event.getBlock())
                     && event.getBlock().getState() instanceof Container container)
             {
                 for (ItemStack stack : container.getInventory().getContents())
@@ -367,6 +403,7 @@ final class ShopListener implements Listener
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     void onBroken(BlockBreakEvent event)
     {
+        shops.unlinkSign(event.getBlock());
         shops.shopAt(event.getBlock()).ifPresent(shop ->
         {
             shops.dropExtraStock(shop, event.getBlock());
