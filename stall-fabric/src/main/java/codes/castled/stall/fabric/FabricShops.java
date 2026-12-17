@@ -28,7 +28,6 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.util.Prediction;
 import net.minecraft.world.CompoundContainer;
 import net.minecraft.world.Container;
 import net.minecraft.world.Containers;
@@ -48,6 +47,9 @@ import net.minecraft.world.level.block.state.properties.ChestType;
 import net.minecraft.world.level.storage.LevelResource;
 import org.slf4j.Logger;
 
+import java.lang.invoke.MethodHandle;
+import java.lang.invoke.MethodHandles;
+import java.lang.invoke.MethodType;
 import java.nio.file.Path;
 import java.util.ArrayDeque;
 import java.util.ArrayList;
@@ -320,7 +322,6 @@ final class FabricShops
      */
     void startStorage(MinecraftServer server)
     {
-        reloadConfig();
         Path directory = server.getWorldPath(LevelResource.ROOT).resolve("stall").toAbsolutePath().normalize();
         FabricItemCodec items = new FabricItemCodec(server.registryAccess());
         stockCodec = new StockCodec<>(items, FabricStackRules.INSTANCE);
@@ -759,10 +760,49 @@ final class FabricShops
         return owed;
     }
 
+    // Resolve once at startup, before a refund can be claimed. In 26.3 vanilla added a prediction
+    // parameter. Both variants send the inventory update and drop overflow at the player's feet.
+    private static final MethodHandle RETURN_ITEM = resolveReturnItem();
+
+    private static MethodHandle resolveReturnItem()
+    {
+        var lookup = MethodHandles.publicLookup();
+        var signature = MethodType.methodType(void.class, ItemStack.class);
+        try
+        {
+            try
+            {
+                return lookup.findVirtual(Inventory.class, "placeItemBackInInventory", signature);
+            }
+            catch (NoSuchMethodException modern)
+            {
+                Class<?> prediction = Class.forName("net.minecraft.util.Prediction");
+                MethodHandle give = lookup.findVirtual(Inventory.class, "placeItemBackInInventory",
+                        signature.appendParameterTypes(prediction));
+                return MethodHandles.insertArguments(give, 2, prediction.getField("SERVER_ONLY").get(null));
+            }
+        }
+        catch (ReflectiveOperationException e)
+        {
+            throw new IllegalStateException("Could not resolve inventory item return", e);
+        }
+    }
+
     /** Puts {@code stack} in the player's inventory, dropping what doesn't fit at their feet. */
     static void give(ServerPlayer player, ItemStack stack)
     {
-        player.getInventory().placeItemBackInInventory(stack, Prediction.SERVER_ONLY);
+        try
+        {
+            RETURN_ITEM.invokeExact(player.getInventory(), stack);
+        }
+        catch (RuntimeException | Error e)
+        {
+            throw e;
+        }
+        catch (Throwable e)
+        {
+            throw new IllegalStateException("Could not return item to inventory", e);
+        }
     }
 
     long ownedBy(UUID player)

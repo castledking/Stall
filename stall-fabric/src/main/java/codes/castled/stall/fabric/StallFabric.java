@@ -58,6 +58,8 @@ public final class StallFabric implements ModInitializer
     @Override
     public void onInitialize()
     {
+        // Command registration precedes SERVER_STARTED, so aliases must already be loaded.
+        shops.reloadConfig();
         signShops = shops;
         ShopMarkers.register();
         ShopProtection.install(shops);

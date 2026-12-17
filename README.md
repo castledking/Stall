@@ -70,14 +70,16 @@ in `config.yml`, and `/stall admin reload` applies changes.
 
 ## Requirements
 
-Stall targets Minecraft 26.3 only for now.
+Stall 1.0.6 adds Minecraft 26.4 and 26.4.1. Use the same two server downloads across the supported versions.
 
 | Platform | Minecraft | Java | Also needs |
 | --- | --- | --- | --- |
-| Spigot / Paper / Purpur / Folia | 26.3 | 25 | A server running one of these platforms |
-| Fabric (dedicated server) | 26.3 | 25 | Fabric Loader 0.19.3 or newer, Fabric API for 26.3 |
+| Spigot / Paper / Purpur / Folia | 26.1–26.4.1 | 25 | A server build for your Minecraft version |
+| Fabric (dedicated server) | 26.1.2–26.4.1 | 25 | Fabric Loader 0.19.3+ and matching Fabric API |
 
-Folia was verified on 26.3 build 5; earlier Folia builds are unverified.
+For 26.4 and 26.4.1 we tested Paper builds 71 and 72 respectively, and dedicated Fabric with Loader 0.20.1 and matching Fabric API. Use Loader 0.20.1 for these Fabric builds. Folia was previously verified on 26.3. See [server checks](docs/TESTING.md) for coverage.
+
+On Fabric 26.4.x, restart after editing `commands.aliases`. Other settings still apply with `/stall admin reload`.
 
 LuckPerms is optional on both platforms. Without a permission plugin or mod, Stall uses the defaults in the [permissions](#permissions) table: everyone can trade and own 3 shops, and operators can manage every shop.
 

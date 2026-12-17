@@ -5,14 +5,13 @@ import codes.castled.stall.menu.ShopMenuLayout;
 import codes.castled.stall.shop.Shop;
 import net.minecraft.network.protocol.game.ClientboundContainerSetSlotPacket;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.world.Container;
 import net.minecraft.world.SimpleContainer;
-import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.inventory.AbstractContainerMenu;
 import net.minecraft.world.inventory.ContainerInput;
 import net.minecraft.world.inventory.InventoryMenu;
 import net.minecraft.world.inventory.MenuType;
+import net.minecraft.world.inventory.NonInteractiveResultSlot;
 import net.minecraft.world.inventory.Slot;
 import net.minecraft.world.item.ItemStack;
 
@@ -51,22 +50,12 @@ abstract class StallMenu extends AbstractContainerMenu
         {
             for (int column = 0; column < ShopMenuLayout.COLUMNS; column++)
             {
-                addSlot(new DisplaySlot(display, column + row * ShopMenuLayout.COLUMNS, 8 + column * 18, 18 + row * 18));
+                addSlot(new NonInteractiveResultSlot(display, column + row * ShopMenuLayout.COLUMNS,
+                        8 + column * 18, 18 + row * 18));
             }
         }
-        int offset = (rows - 4) * 18;
-        Inventory inventory = viewer.getInventory();
-        for (int row = 0; row < 3; row++)
-        {
-            for (int column = 0; column < 9; column++)
-            {
-                addSlot(new Slot(inventory, column + row * 9 + 9, 8 + column * 18, 103 + row * 18 + offset));
-            }
-        }
-        for (int column = 0; column < 9; column++)
-        {
-            addSlot(new Slot(inventory, column, 8 + column * 18, 161 + offset));
-        }
+        // Vanilla supplies the correct inventory and hotbar slot sections on 26.4+.
+        addStandardInventorySlots(viewer.getInventory(), 8, 31 + rows * 18);
         // Set before the menu opens, so the client gets it with the menu's first contents.
         setCarried(carried);
     }
@@ -181,13 +170,13 @@ abstract class StallMenu extends AbstractContainerMenu
     @Override
     public boolean canTakeItemForPickAll(ItemStack carried, Slot slot)
     {
-        return !(slot instanceof DisplaySlot);
+        return !(slot instanceof NonInteractiveResultSlot);
     }
 
     @Override
     public boolean canDragTo(Slot slot)
     {
-        return !(slot instanceof DisplaySlot);
+        return !(slot instanceof NonInteractiveResultSlot);
     }
 
     private static MenuType<?> menuType(int rows)
@@ -202,26 +191,5 @@ abstract class StallMenu extends AbstractContainerMenu
             case 6 -> MenuType.GENERIC_9x6;
             default -> throw new IllegalArgumentException("A chest menu has 1 to 6 rows, not " + rows);
         };
-    }
-
-    /** A slot showing a display copy. Nothing can be taken out of it or put into it. */
-    private static final class DisplaySlot extends Slot
-    {
-        DisplaySlot(Container container, int index, int x, int y)
-        {
-            super(container, index, x, y);
-        }
-
-        @Override
-        public boolean mayPlace(ItemStack stack)
-        {
-            return false;
-        }
-
-        @Override
-        public boolean mayPickup(Player player)
-        {
-            return false;
-        }
     }
 }

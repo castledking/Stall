@@ -3,8 +3,12 @@ package codes.castled.stall.fabric;
 import codes.castled.stall.config.StallConfig;
 import codes.castled.stall.shop.ShopLimits;
 import net.fabricmc.fabric.api.permission.v1.PermissionContextOwner;
+import net.fabricmc.fabric.api.permission.v1.PermissionPredicates;
+import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.permissions.PermissionLevel;
+
+import java.util.function.Predicate;
 
 /**
  * Stall's permissions through Fabric API's permission API. {@code stall:limit.5} is the node LuckPerms
@@ -22,6 +26,13 @@ final class StallPermissions
     static final String LARGE_BARREL = "barrel.large";
     /** Shulker box shops hold 54 slots of stock. A perk to hand out, so nobody has it by default. */
     static final String LARGE_SHULKER = "shulker.large";
+
+    // Fabric 26.4+ validates the predicate itself when registering commands. Pass these directly
+    // to Brigadier so Fabric can also evaluate permissions when building command suggestions.
+    static final Predicate<CommandSourceStack> ADMIN_COMMAND = PermissionPredicates.require(
+            Identifier.fromNamespaceAndPath(StallFabric.MOD_ID, ADMIN), PermissionLevel.GAMEMASTERS);
+    static final Predicate<CommandSourceStack> TOKEN_COMMAND = PermissionPredicates.require(
+            Identifier.fromNamespaceAndPath(StallFabric.MOD_ID, TOKEN), true);
 
     private StallPermissions()
     {

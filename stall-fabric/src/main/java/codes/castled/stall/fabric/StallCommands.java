@@ -13,7 +13,6 @@ import com.mojang.brigadier.builder.LiteralArgumentBuilder;
 import com.mojang.brigadier.exceptions.CommandSyntaxException;
 import net.minecraft.commands.CommandSourceStack;
 import net.minecraft.commands.Commands;
-import net.minecraft.commands.SharedSuggestionProvider;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.server.level.ServerPlayer;
@@ -50,17 +49,18 @@ final class StallCommands
 
     private static void register(CommandDispatcher<CommandSourceStack> dispatcher, FabricShops shops, String name)
     {
+        // Avoid retaining the entire registration tree after 26.4 compiles it into snapshots.
+        var liveDispatcher = CommandArguments.SPLIT_TREES ? null : dispatcher;
         LiteralArgumentBuilder<CommandSourceStack> admin = Commands.literal("admin")
-                .requires(source -> StallPermissions.has(source, StallPermissions.ADMIN))
+                .requires(StallPermissions.ADMIN_COMMAND)
                 .then(Commands.literal("reload")
-                        .executes(context -> reload(context.getSource(), shops)))
+                        .executes(context -> reload(context.getSource(), shops, liveDispatcher)))
                 .then(Commands.literal("give")
-                        .then(Commands.argument("player", StringArgumentType.word())
-                                .suggests((context, builder) -> SharedSuggestionProvider.suggest(
-                                        Arrays.asList(context.getSource().getServer().getPlayerNames()), builder))
+                        .then(Commands.argument("player", CommandArguments.word())
+                                .suggests(CommandArguments.names(server -> Arrays.asList(server.getPlayerNames())))
                                 .executes(context -> give(context.getSource(), shops,
                                         StringArgumentType.getString(context, "player"), 1))
-                                .then(Commands.argument("amount", IntegerArgumentType.integer(1, Tokens.MAX_PER_COMMAND))
+                                .then(Commands.argument("amount", CommandArguments.integer(1, Tokens.MAX_PER_COMMAND))
                                         .executes(context -> give(context.getSource(), shops,
                                                 StringArgumentType.getString(context, "player"),
                                                 IntegerArgumentType.getInteger(context, "amount"))))))
@@ -69,17 +69,17 @@ final class StallCommands
         dispatcher.register(Commands.literal(name)
                 .executes(context -> help(context.getSource(), shops, name))
                 .then(Commands.literal("token")
-                        .requires(source -> StallPermissions.has(source, StallPermissions.TOKEN))
+                        .requires(StallPermissions.TOKEN_COMMAND)
                         .executes(context -> token(context.getSource(), shops, 1))
-                        .then(Commands.argument("amount", IntegerArgumentType.integer(1, Tokens.MAX_PER_COMMAND))
+                        .then(Commands.argument("amount", CommandArguments.integer(1, Tokens.MAX_PER_COMMAND))
                                 .executes(context -> token(context.getSource(), shops,
                                         IntegerArgumentType.getInteger(context, "amount")))))
                 .then(Commands.literal("list")
                         .executes(context -> listOwn(context.getSource(), shops))
-                        .then(Commands.argument("player", StringArgumentType.word())
-                                .requires(source -> StallPermissions.has(source, StallPermissions.ADMIN))
-                                .suggests((context, builder) -> SharedSuggestionProvider.suggest(
-                                        shops.registry().all().stream().map(Shop::ownerName).distinct().toList(), builder))
+                        .then(Commands.argument("player", CommandArguments.word())
+                                .requires(StallPermissions.ADMIN_COMMAND)
+                                .suggests(CommandArguments.names(server ->
+                                        shops.registry().all().stream().map(Shop::ownerName).distinct().toList()))
                                 .executes(context -> listFor(context.getSource(), shops,
                                         StringArgumentType.getString(context, "player")))))
                 .then(Commands.literal("info").executes(context -> info(context.getSource(), shops)))
@@ -106,32 +106,28 @@ final class StallCommands
     {
         return Commands.literal(isLimit ? "limit" : "offers")
                 .then(Commands.literal("reset")
-                        .then(Commands.argument("player", StringArgumentType.word())
-                                .suggests((context, builder) -> SharedSuggestionProvider.suggest(
-                                        Arrays.asList(context.getSource().getServer().getPlayerNames()), builder))
+                        .then(Commands.argument("player", CommandArguments.word())
+                                .suggests(CommandArguments.names(server -> Arrays.asList(server.getPlayerNames())))
                                 .executes(context -> maxReset(context.getSource(), shops, isLimit,
                                         StringArgumentType.getString(context, "player")))))
                 .then(Commands.literal("set")
-                        .then(Commands.argument("player", StringArgumentType.word())
-                                .suggests((context, builder) -> SharedSuggestionProvider.suggest(
-                                        Arrays.asList(context.getSource().getServer().getPlayerNames()), builder))
-                                .then(Commands.argument("amount", IntegerArgumentType.integer(isLimit ? 0 : 1, isLimit ? Integer.MAX_VALUE : Shop.MAX_OFFERS))
+                        .then(Commands.argument("player", CommandArguments.word())
+                                .suggests(CommandArguments.names(server -> Arrays.asList(server.getPlayerNames())))
+                                .then(Commands.argument("amount", CommandArguments.integer(isLimit ? 0 : 1, isLimit ? Integer.MAX_VALUE : Shop.MAX_OFFERS))
                                         .executes(context -> maxUpdate(context.getSource(), shops, isLimit, "set",
                                                 StringArgumentType.getString(context, "player"),
                                                 IntegerArgumentType.getInteger(context, "amount"))))))
                 .then(Commands.literal("add")
-                        .then(Commands.argument("player", StringArgumentType.word())
-                                .suggests((context, builder) -> SharedSuggestionProvider.suggest(
-                                        Arrays.asList(context.getSource().getServer().getPlayerNames()), builder))
-                                .then(Commands.argument("amount", IntegerArgumentType.integer(0))
+                        .then(Commands.argument("player", CommandArguments.word())
+                                .suggests(CommandArguments.names(server -> Arrays.asList(server.getPlayerNames())))
+                                .then(Commands.argument("amount", CommandArguments.integer(0, Integer.MAX_VALUE))
                                         .executes(context -> maxUpdate(context.getSource(), shops, isLimit, "add",
                                                 StringArgumentType.getString(context, "player"),
                                                 IntegerArgumentType.getInteger(context, "amount"))))))
                 .then(Commands.literal("take")
-                        .then(Commands.argument("player", StringArgumentType.word())
-                                .suggests((context, builder) -> SharedSuggestionProvider.suggest(
-                                        Arrays.asList(context.getSource().getServer().getPlayerNames()), builder))
-                                .then(Commands.argument("amount", IntegerArgumentType.integer(0))
+                        .then(Commands.argument("player", CommandArguments.word())
+                                .suggests(CommandArguments.names(server -> Arrays.asList(server.getPlayerNames())))
+                                .then(Commands.argument("amount", CommandArguments.integer(0, Integer.MAX_VALUE))
                                         .executes(context -> maxUpdate(context.getSource(), shops, isLimit, "take",
                                                 StringArgumentType.getString(context, "player"),
                                                 IntegerArgumentType.getInteger(context, "amount"))))));
@@ -360,11 +356,16 @@ final class StallCommands
         return on ? 1 : 0;
     }
 
-    private static int reload(CommandSourceStack source, FabricShops shops)
+    private static int reload(CommandSourceStack source, FabricShops shops, CommandDispatcher<CommandSourceStack> dispatcher)
     {
         shops.reloadConfig();
-        StallCommands.register(source.getServer().getCommands().getDispatcher(), shops);
-        source.getServer().getPlayerList().getPlayers().forEach(source.getServer().getCommands()::sendCommands);
+        // Since 26.4 the registration tree is compiled into immutable snapshots. Alias changes
+        // take effect on the next server command rebuild (vanilla /reload or restart).
+        if (dispatcher != null)
+        {
+            register(dispatcher, shops);
+            source.getServer().getPlayerList().getPlayers().forEach(source.getServer().getCommands()::sendCommands);
+        }
         FabricText.sendSuccess(source, shops.lang().chat("commands.reload"), true);
         return 1;
     }

@@ -1,7 +1,21 @@
 # Testing Stall
 
-The current round covers Stall 1.0.1: three reward slots, chest shops and permission-based 54-slot barrels.
-The completed amount checks below are retained as test history.
+## Stall 1.0.6 compatibility checks
+
+Use Java 25 and a separate test world per server. The following checks passed.
+
+| Minecraft | Paper | Dedicated Fabric |
+| --- | --- | --- |
+| 26.4 | 71 (alpha) | Loader 0.20.1, API 0.169.4+26.4 |
+| 26.4.1 | 72 (alpha) | Loader 0.20.1, API 0.169.5+26.4.1 |
+
+- Boot each production jar and wait for `Done`. Check `stall`, `stall admin reload` and `stall list nobody` from the console, then stop cleanly. Check logs even when the process exits with code 0. Fabric can fail command registration during data loading and still exit successfully.
+- Run the Paper server probe described below. Both builds logged `STALL_SERVER_CHECKS_PASS`.
+- On Fabric, configure `market` as an alias before startup. Confirm `market admin give nobody 2` reaches the offline-player check and `stall token 0` fails the lower bound. Confirm a non-operator's command packet includes `token` and hides `admin`, and an admin gets matching owner names for `stall list`.
+- A disposable Fabric test mod used a simulated player to check token returns, sign text, locked display slots, inventory and hotbar order, and a barrel purchase of three diamonds for two emeralds. The same item and menu checks passed on 26.1.2, 26.2 and 26.3. The probe is separate from the release jars.
+- These checks did not include a connected client or new Spigot, Purpur or Folia builds.
+
+## Earlier client rounds
 
 Rounds one to four passed. The results are in [PLAN.md](PLAN.md#15-progress).
 
