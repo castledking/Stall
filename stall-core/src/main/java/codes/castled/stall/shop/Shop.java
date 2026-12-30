@@ -179,10 +179,24 @@ public final class Shop<I>
         return offers.stream().filter(offer -> offer.id().equals(offerId)).findFirst();
     }
 
-    /** The offers buyers see: every offer with at least one item on each side. */
+    /**
+     * The offers that are set up: with something to get and, when the shop trades items, something to pay. A
+     * shop that sells for money ignores item costs, which stay saved in case it goes back to trading.
+     */
     public List<Offer<I>> completeOffers()
     {
-        return offers.stream().filter(Offer::isComplete).toList();
+        return offers.stream().filter(this::isComplete).toList();
+    }
+
+    private boolean isComplete(Offer<I> offer)
+    {
+        return trades() ? offer.isComplete() : !offer.rewards().isEmpty();
+    }
+
+    /** Whether buyers pay with items. Any other type belongs to an installed extension. */
+    public boolean trades()
+    {
+        return Appearance.TRADE.equals(appearance.type());
     }
 
     public int revision()

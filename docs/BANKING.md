@@ -1,29 +1,99 @@
-# Stall-Banking • Fabric development preview
+# Stall-Banking 1.1.0
 
-This optional addon uses server-side currency, one ordinary barrel per shop and the receipt-enabled Allium native economy. Use an isolated test world first. The verified runtime is dedicated Fabric 26.4 with Java 25. This build of Allium declares compatibility through 26.4. Allium's Bukkit plugin and its other economy backends are outside this adapter.
+An optional server addon for pricing ordinary barrel shops in money. A buyer can pick products at several stalls, review the cart, then pay through Allium. The base Stall download includes item trading and `/finditem`.
 
-## Setup
+## Install on your server
 
-1. Install matching Fabric API, `Stall-Fabric-1.1.0-dev.1.jar`, `Stall-Banking-Fabric-1.1.0-dev.1.jar` and the receipt-enabled `Allium-Fabric-1.0.7-dev.1.jar` in the server's mods folder. Replace earlier copies. Both shared libraries are included. The base mod works without banking.
-2. Copy [banking.properties](examples/banking.properties) to `config/stall-banking/` or let it be created. Currency is a display prefix. Prices and the order ceiling are integral hundredths of a currency unit. The ceiling also limits individual prices. Use a vanilla item ID for the reader. Restart to apply changes.
-3. Leave authenticated mode enabled. The offline override exists for isolated tests. An untrusted offline client can assume another identity. Card checks rely on authenticated player UUIDs. Never offer the test override to the public.
-4. Check for `Stall-Banking ready with Allium native transfers`. Missing Allium, an older API, an active external backend, untrusted login mode, invalid configuration or an unreadable journal must be resolved before use. No Vault bridge is needed. Existing banking shops fail closed if their provider is missing. To uninstall, resolve pending transactions and convert shops back first.
+Use Java 25. Stop the server and back up the world, player data, Stall, Stall-Banking and Allium together. Replace older versions of each JAR. Use a single server process and the native Allium economy with persistent transfer receipts.
 
-## Play
+| Tested server | Install together | Settings folder |
+| --- | --- | --- |
+| Dedicated Fabric 26.4.1 | Stall-Fabric and Stall-Banking-Fabric 1.1.0, Allium-Fabric 1.0.7, Fabric API 0.170.1+26.4.1 | `config/stall-banking/` |
+| Sugarcane 26.4.1 (conventional Paper) | Stall-Paper and Stall-Banking-Paper 1.1.0, Allium 1.0.7 with its native economy enabled | `plugins/Stall-Banking/` |
 
-| Who | Action |
-| --- | --- |
-| Owner | Open a standard 27-slot barrel shop's dashboard. Choose **Item trading** to switch to banking, or use `/stallbank type` while aiming at it. A double chest, shulker, special container or barrel with virtual slots cannot be enrolled. |
-| Owner | Use **Edit offers** to set products. Item costs remain stored for switching back. Banking ignores barter costs. Use the pricing control or `/stallbank price 1 250` to charge 2.50 for the first reward set. Empty or unpriced rewards cannot be bought. Change the price after editing a product if its value changed. |
-| Buyer | Use `/stallbank card` with a free slot. Hold the new card in the main hand. One card ID is active per account. Issuing another revokes all previous copies. Use `/stallbank revoke` after loss. No balances or prices are stored on the card. Another player cannot spend with a copied or stolen card. |
-| Buyer | Open the barrel or use `/stallbank cart`. Each row previews up to three products. Use − and + to select 0–64 sets. Review the gold total. Select the reader in the bottom-right slot to confirm. Alternatively select the compass, close the cart and tap the same barrel with your card within 30 seconds. A reviewed cart contains no owned goods and expires on disconnect. |
-| Either | `/stallbank history` lists up to ten recent entries involving your account. Check the phase before interpreting the amount. `/stallbank reclaim` retries settled deliveries after making room. It cannot initiate a payment. |
+The banking plugin uses Paper APIs and a single main thread. Keep the base plugin alone on Spigot and Folia. If the addon or its economy is missing, existing money shops stay locked. Core shops continue trading items.
 
-`stall.banking.manage`, `stall.banking.buy` and `stall.banking.card` default to allowed. The manager must own the shop. The buyer needs `stall.use` and cannot pay their own shop. An owner without banking permission retains ordinary Stall controls. Card revocation and pending delivery recovery remain accessible to the account holder. The card reader belongs to the barrel's shop ID. A configured reader also appears beside the glass when the showcase can render.
+Start the server and look for `Stall-Banking is ready, using Allium's economy.` Open the generated [config.yml](../stall-banking/src/main/resources/stall-banking-config.yml) and [lang.yml](../stall-banking/src/main/resources/stall-banking-lang.yml) in the settings folder. Use `/bank reload` with `stall.admin` to apply changes. A fresh install requires authenticated accounts. Leave `money.require-online-mode` enabled on a public server.
+
+When upgrading from dev.1, the first load imports currency, the payment ceiling and the authentication setting from `banking.properties` if a YAML file does not yet exist. The original file becomes `banking.properties.old`. **Link an actual reader to existing money shops.** Prices are stored in cents. Enter prices in ordinary currency units in the new editor and command.
+
+## Set up a shop
+
+1. Make a standard 27-slot barrel shop with `/stall token`. Put the products in the barrel.
+2. Sneak and right-click with both hands empty. Select **Trades items** to switch to **Sells for money**. This keeps the old barter costs for switching back.
+3. Choose **Edit offers**, set up the items buyers receive and select the sign at the far right of that row. Type `2.50` on the first line and finish. This prices the whole set. A blank line cancels. A price of `0` hides the offer. To set the first offer from chat, look at the shop and run `/bank price 1 2.50`.
+4. Place an observer near the shop or right-click one with empty hands. Select individual stalls or **Link all**. Select a linked stall again to disconnect it, or choose **Unlink all** to release the reader. Each stall can belong to one reader at a time. A reader can serve up to five of the same owner's stalls by default.
+
+Right-click a linked reader as the owner to see **Reader sales**. Choose **Manage stalls** to edit links, or look at the reader and use `/bank reader`. Select a linked stall to unlink it or **Unlink all** to release the block. Breaking the reader disconnects its stalls.
+
+## Buy and check out
+
+Use `/finditem buy diamond` to find sellers. `/finditem sell diamond` finds item trades that accept diamonds. Money offers never advertise their saved barter costs. Everyone gets `stall.finditem` by default. Operators get `stall.finditem.teleport` to click coordinates. Base Stall controls the command with `finditem.enabled` and `finditem.max-results` (15 by default).
+
+Right-click the shop. Hover the dye on the right for the full set price and click it to add a set. On Fabric's projected menu, aim at the row and right-click once. Each additional click adds another set. The chat message is configurable under `cart.added`.
+
+* Open `/cart` or its alias `/checkout`. Buyers with items in their cart can also right-click a linked reader. Click a line to remove one set. Shift-click in the inventory menu to remove that line. **Empty the cart** and `/cart clear` remove everything.
+* Click **Pay**, run `/cart pay`, or sneak and right-click the reader for immediate checkout. Stay near the linked readers for the items you want to buy. Cart contents do not reserve stock. Unpaid carts are temporary.
+* A buyer gets a free card on first payment. Keep a free slot and carry the card in the inventory. `/bank card` issues a replacement and invalidates the old one. `/bank revoke` revokes it. Cards are bound to their account.
+* A changed price needs a second confirmation. An edited or removed product leaves the cart. Checkout settles each eligible shop separately. A later stall can fail after an earlier one has been paid. Unavailable lines stay in the cart when possible. Check `/bank history` and use `/bank reclaim` to retry a paid delivery after making room.
+
+`stall.banking.manage`, `stall.banking.buy` and `stall.banking.card` default to everyone. Owners manage their own stalls and buyers also need `stall.use`. Owners cannot pay their own shop.
+
+## Transaction history
+
+Use `/bank history` to open a private display of your purchases and sales across all stalls. Each row shows the item and quantity, the shop name with coordinates underneath, the price and the age of the payment. Red amounts are purchases and green amounts are sales. Aim at **Next** or **Previous** and right-click or press the swap-hands key. Sneak to close.
+
+With an empty cart, a buyer can right-click any linked reader to open this same history. With items in the cart, right-click opens checkout. An owner sees only sales from the stalls currently linked to that reader. Use `/cart` to shop at someone else's stall while managing a reader.
+
+`/bank` is the main command. `/stallbank` still works as an alias.
+
+## Reader upgrades
+
+| Upgrade | Place this block | Radius | Stalls |
+| --- | --- | ---: | ---: |
+| Base | No upgrade | 16 | 5 |
+| Iron | Heavy weighted pressure plate | 32 | 10 |
+| Gold | Light weighted pressure plate | 64 | 20 |
+
+An administrator with `stall.admin` can run `/bank give gold` and hand the plate to the shop owner. The owner places it on top of the reader. If that spot is unavailable, place it directly underneath or against a side. For a lectern reader, try setting `card-reader.upgrades.gold.block` to `gold_block` and building the lectern on top of the granted block. A reader uses one upgrade, checking above first, then below, then the sides. Losing the upgrade pauses links outside the remaining limits.
+
+Each named entry under `card-reader.upgrades` defines a block, a radius from 1 to 64 and a maximum of 1 to 45 stalls. Use `/bank reload` after changes. Set `special-items` to `false` to accept ordinary blocks. By default the reader owner must place a marked item. Set `enabled` to `false` in that section to turn upgrades off.
+
+The admin command `/bank give <card|upgrade> [amount]` gives the sender 1–64 items. Tab completion lists the configured upgrades. Cards are bound to the recipient's account. Use `/stall give <player> token [amount]` for shop tokens.
+
+## Reader and card settings
+
+```yaml
+card-reader:
+  required: true
+  block: "observer"
+  radius: 16
+  max-stalls: 5
+  quick-pay: true
+  label: true
+  upgrades:
+    enabled: true
+    special-items: true
+    iron:
+      block: "heavy_weighted_pressure_plate"
+      radius: 32
+      max-stalls: 10
+    gold:
+      block: "light_weighted_pressure_plate"
+      radius: 64
+      max-stalls: 20
+card:
+  required: true
+  item: "paper"
+```
+
+The radius is a three-dimensional distance of 1–64 blocks in the same world. Checkout allows another four blocks of reach. The reader limit accepts 1–45 stalls. With `card-reader.required: false` buyers can pay near the stall itself. Disabling `quick-pay` opens the cart on a sneak-click. The floating label shows each buyer their own total. Card and reader requirements are independent.
+
+Fabric accepts registered block and item IDs. On Paper, install the corresponding provider and its resource pack, then use its configured IDs. For example, use `craftengine:default:topaz_ore` and `craftengine:default:topaz`, or `nexo:card_reader` and `nexo:bank_card` if those definitions exist. The reader must be a custom block and the card must be an item. Unknown definitions prevent activation or reject a reload. Reissue cards after changing the base item. CraftEngine was tested with a running provider. The Nexo integration was checked against the 1.1.0 API only.
 
 ## Transaction and recovery contract
 
-One server process owns both stores. The Fabric adapter runs each checkout on its server thread. It rereads account ownership, card, permission, proximity, container marker, shop mode, revision, offer IDs, quantities, prices and all affected stock slots. It plans the whole cart on a single copy, including overlapping rewards, and verifies storage capacity before charging. Preview slots reject pickup, shift movement, number swaps, offhand swaps, drag, clone, throw and double-click transfers. The cart consumes its submission ID on confirm. A repeated click cannot submit it again.
+The server verifies each shop, price, product, account, permission, reader, stock and inventory space before starting that shop's transfer. The journal stores the exact source slots and amounts. Allium records the balance changes with a durable operation receipt. On restart Stall checks that receipt before retrying any stock or delivery work.
 
 | Phase in `<world>/stall-banking/<uuid>.order` | Meaning and recovery |
 | --- | --- |
@@ -33,15 +103,12 @@ One server process owns both stores. The Fabric adapter runs each checkout on it
 | RESERVED | The recorded stock was deducted. Goods remain a durable claim until the matching buyer has room. Delivery can resume after login. |
 | COMPLETE | The whole delivery and its player receipt were applied. A later restart checks saved cursors in transaction order, including completed entries, in case a vanilla save lagged behind the journal. |
 
-Allium serializes access to `plugins/Allium/economy.properties`. Both balance changes and the ID-bound result are in the same atomic file replacement. A reused ID with different terms fails. An exception is an unknown outcome. Recovery queries the same ID and never sends a fresh transfer on a timeout. Delivery and stock are separate Minecraft save units. Each stores a monotonic cursor in its own persistent attachment. A later cursor includes all earlier committed operations for that participant. Never advance past a gap. Completed records and provider receipts are required recovery data. There is no automatic pruning yet.
+Keep `<world>/stall-banking/` intact, including `accounts.json`, `readers.json` and every order file. A barrel and a buyer each save a receipt alongside the associated inventory using Fabric attachments or Bukkit persistent data. These receipts let recovery skip movements already applied. Preserve completed orders and the Allium ledger. There is no automatic pruning.
 
-**Operational limits.** The native balance update is atomic within one server. There is no distributed transaction spanning the filesystem, player files, world saves and external plugins. Do not run concurrent writers or combine inventory-sync, independent player resets or partial rollbacks with this preview. The stock log assumes no external plugin mutates the barrel behind Stall. A crash that loses a newer stocking action can leave an order requiring manual reconciliation. Synchronous durable writes, the full native properties file and retained order history are intended for modest traffic pending profiling. Do not enable for a public economy before power-loss tests and backup/restore drills.
+**Recovery limits.** A server crash can interrupt separate world, player and economy saves. A partial rollback, independent inventory reset, concurrent server process or external inventory writer can break reconciliation. This preview uses synchronous storage and needs production-scale load, backup and power-loss testing before deployment to a public economy.
 
-**Operator procedure.** Stop new sales, record the affected order ID and preserve a coherent backup of player data, chunks, Stall, Stall-Banking and Allium. Compare the order terms and phase with `transfer.<uuid>` in the native ledger. If the provider is unreachable, restore it first. If an expected barrel is unloaded, load that shop normally. When the recorded source slots no longer agree and no withdrawal receipt exists, keep the shop locked. Reconcile against inventory history and the matched backup before restoring stock. Never erase the journal, reset cursors, issue manual goods or retry a charge blindly. If exact restoration is impossible, an operator must establish whether payment and delivery occurred, then arrange a documented reversal against the same account pair if necessary. There is no automatic reversal of ambiguous records. A future non-atomic provider needs durable debit and credit receipts, lookup of each leg, an independently idempotent reversal ID and a manual hold on uncertain results. The current adapter rejects such a provider.
+If an order stalls, stop new sales and preserve a consistent backup. Check the order ID and terms against Allium's transfer record. Restore access to Allium, load the shop and make room for delivery. If the stored slots disagree with the journal and no matching stock receipt exists, keep the shop locked and reconcile the backup and inventory history. Avoid deleting receipts, manually changing phases or repeating a charge. Ambiguous transfers require operator review.
 
-## Extension boundary
+## Extension points
 
-* `stall-core` owns `Management.Control`, `MenuRenderer<P,I>`, `MarketExtension<P,I>`, `Shop`, `Appearance`, `Screen` and the barter planner. Renderers return false when they cannot open. They do not own balances or copy previews into a player's inventory.
-* Register a distinct shop type once through `StallFabric.market().register(extension)`. Return controls only when the provider is available and the viewer may use them. Slots 32 and 34 are used by banking. Pick stable action IDs. The host validates access again before dispatch. `indicator` supplies the optional reader icon. `useReader` handles a prepared physical checkout. `locked` is the fail-closed recovery hook.
-* Register a new renderer through `registerRenderer("NAME", renderer)`. Select it via `menu=NAME`. Resolve the live shop, use `controls` and `manage` for current owner actions and call `buy` with the displayed revision and offer UUID for barter. Clean up all sessions on exit and addon unload. Existing Bukkit controls use the common model. External runtime registration is currently Fabric-specific.
-* `stall-banking` is platform-neutral. Implement `EconomyProvider.settle` with a definitive lookup contract and `Checkout.Inventory` with idempotent reservation and delivery. The Fabric jar supplies the card registry access, UI, permissions, NBT codec, receipt attachments and Allium adapter. Bank records in `accounts.json` contain active card IDs and prices keyed by offer ID. Treat them as private server data.
+The shared `MarketExtension` supplies owner controls, prices, reader interactions and checkout panels. Register the extension with `StallFabric.market()` or `StallPlugin.market()`. The shared banking module supplies the cart, link registry and journal. Each platform implements `Host`, `Slots` and `EconomyProvider`. A provider must support definitive read-only lookup after an interrupted transfer.

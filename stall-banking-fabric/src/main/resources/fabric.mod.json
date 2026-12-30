@@ -3,10 +3,10 @@
   "id": "stall_banking",
   "version": "${version}",
   "name": "Stall-Banking",
-  "description": "Optional card checkout for Stall and Allium's native economy.",
+  "description": "Lets Stall shops sell for money, with a cart and card readers. Uses Allium's economy.",
   "authors": ["CASTLED CODEX"],
   "environment": "server",
-  "entrypoints": {"main": ["codes.castled.banking.fabric.Banking"]},
+  "entrypoints": {"main": ["codes.castled.banking.fabric.BankingMod"]},
   "depends": {
     "fabricloader": ">=${loaderMinimum}",
     "minecraft": "${minecraftDependency}",

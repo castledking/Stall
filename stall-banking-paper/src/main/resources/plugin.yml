@@ -1,0 +1,23 @@
+name: Stall-Banking
+version: "${version}"
+main: codes.castled.banking.paper.BankingPlugin
+api-version: '26.1'
+depend: [Stall, Allium]
+softdepend: [CraftEngine, Nexo]
+description: Bank cards and checkout for Stall with Allium native transfers.
+commands:
+  cart:
+    description: Review the items in your cart and pay.
+    aliases: [checkout]
+    usage: /cart [pay|clear]
+  bank:
+    aliases: [stallbank]
+    description: Manage your bank card, prices, reader and payments.
+    usage: /bank [give|card|revoke|history|reclaim|reader|price|reload]
+permissions:
+  stall.banking.buy:
+    default: true
+  stall.banking.manage:
+    default: true
+  stall.banking.card:
+    default: true

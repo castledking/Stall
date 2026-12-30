@@ -58,7 +58,7 @@ final class StallCommands implements CommandExecutor, TabCompleter
         }
         String subcommand = args[0].toLowerCase(Locale.ROOT);
         if ((subcommand.equals("token") && !sender.hasPermission("stall.token"))
-                || (subcommand.equals("admin") && !sender.hasPermission("stall.admin"))
+                || ((subcommand.equals("admin") || subcommand.equals("give")) && !sender.hasPermission("stall.admin"))
                 || (subcommand.equals("list") && args.length > 1 && !sender.hasPermission("stall.admin")))
         {
             return fail(sender, shops.lang().chat("commands.no-permission"));
@@ -67,6 +67,8 @@ final class StallCommands implements CommandExecutor, TabCompleter
         {
             return switch (subcommand)
             {
+                case "give" -> (args.length == 3 || args.length == 4) && args[2].equalsIgnoreCase("token")
+                        ? give(sender, args[1], amount(args, 3), null) : usage(sender, label);
                 case "token" -> args.length <= 2 ? token(sender, amount(args, 1)) : usage(sender, label);
                 case "list" -> switch (args.length)
                 {
@@ -268,7 +270,7 @@ final class StallCommands implements CommandExecutor, TabCompleter
         {
             suggestions.addAll(List.of("list", "info", "remove", "reclaim", "rename", "preview", "messages"));
             if (sender.hasPermission("stall.token")) suggestions.add("token");
-            if (sender.hasPermission("stall.admin")) suggestions.add("admin");
+            if (sender.hasPermission("stall.admin")) suggestions.addAll(List.of("admin", "give"));
         }
         else if (args.length == 2 && args[0].equalsIgnoreCase("token") && sender.hasPermission("stall.token"))
         {
@@ -283,6 +285,12 @@ final class StallCommands implements CommandExecutor, TabCompleter
             if (args.length == 2 && args[0].equalsIgnoreCase("list"))
             {
                 shops.registry().all().stream().map(Shop::ownerName).distinct().forEach(suggestions::add);
+            }
+            else if (args[0].equalsIgnoreCase("give"))
+            {
+                if (args.length == 2) Bukkit.getOnlinePlayers().forEach(player -> suggestions.add(player.getName()));
+                else if (args.length == 3) suggestions.add("token");
+                else if (args.length == 4 && args[2].equalsIgnoreCase("token")) suggestions.addAll(amountSuggestions());
             }
             else if (args[0].equalsIgnoreCase("admin"))
             {
@@ -456,16 +464,16 @@ final class StallCommands implements CommandExecutor, TabCompleter
         if (!(executor(source) instanceof Player player)) return 0;
         var shop = targetShop(player, shops).orElse(null);
         if (shop == null || !shops.mayManage(player, shop)) {
-            BukkitItems.send(player, "&cLook at a shop you manage.");
+            BukkitItems.send(player, "§cLook at a shop you manage.");
             return 0;
         }
         try {
             shop.customize(shop.appearance().rename(name.equals("-") ? "" : name));
             shops.edited(shop);
-            BukkitItems.send(player, "&aShop renamed to " + shop.title());
+            BukkitItems.send(player, "§aShop renamed to " + shop.title());
             return 1;
         } catch (IllegalArgumentException bad) {
-            BukkitItems.send(player, "&cUse up to 32 plain characters.");
+            BukkitItems.send(player, "§cUse up to 32 plain characters.");
             return 0;
         }
     }

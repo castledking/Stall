@@ -41,6 +41,10 @@ public final class StallConfig
     private final String signSellingFormat;
     private final List<String> signLines;
 
+    /** Whether {@code /finditem} exists. */
+    public boolean findItem() { return findItem; }
+    /** The most offers {@code /finditem} lists. */
+    public int findItemResults() { return findItemResults; }
     public boolean signCreation() { return signCreation; }
     public boolean signDisplay() { return signDisplay; }
     public boolean tokenSignDisplay() { return tokenSignDisplay; }
@@ -77,6 +81,8 @@ public final class StallConfig
     private final String tokenSkullTexture;
     private final Map<String, CustomBlockSpec> customBlocks;
     private final List<String> commandAliases;
+    private final boolean findItem;
+    private final int findItemResults;
     private final String iconEmptyCostSlot;
     private final String iconEmptyRewardSlot;
     private final String iconRemoveButton;
@@ -90,6 +96,7 @@ public final class StallConfig
     private final String iconStatusNewOffer;
     private final String iconBuyAvailable;
     private final String iconBuyUnavailable;
+    private final String iconPriceButton;
 
     private StallConfig(Map<String, Object> values, StoreLog log)
     {
@@ -133,6 +140,8 @@ public final class StallConfig
         this.tokenSkullTexture = string(values, "tokens.skull-texture", "");
         this.customBlocks = customBlocks(values.get("shops.custom-blocks"));
         this.commandAliases = aliases(values.get("commands.aliases"), values.get("commands.alias"));
+        this.findItem = bool(values, "finditem.enabled", true);
+        this.findItemResults = clamped(values, "finditem.max-results", 15, 1, 50, log);
         this.iconEmptyCostSlot = string(values, "menu.icons.empty-cost-slot", "light_gray_stained_glass_pane");
         this.iconEmptyRewardSlot = string(values, "menu.icons.empty-reward-slot", "light_gray_stained_glass_pane");
         this.iconRemoveButton = string(values, "menu.icons.remove-button", "barrier");
@@ -146,6 +155,7 @@ public final class StallConfig
         this.iconStatusNewOffer = string(values, "menu.icons.status-new-offer", "white_stained_glass_pane");
         this.iconBuyAvailable = string(values, "menu.icons.buy-available", "lime_dye");
         this.iconBuyUnavailable = string(values, "menu.icons.buy-unavailable", "gray_dye");
+        this.iconPriceButton = string(values, "menu.icons.price-button", "oak_sign");
     }
 
     /** The bundled defaults, with no file needed. */
@@ -420,6 +430,11 @@ public final class StallConfig
     public String iconBuyUnavailable()
     {
         return iconBuyUnavailable;
+    }
+
+    public String iconPriceButton()
+    {
+        return iconPriceButton;
     }
 
     public List<String> commandAliases()

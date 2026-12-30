@@ -1,5 +1,38 @@
 # Testing Stall
 
+## 1.1.0 • 30 December 2026
+
+Java 25 passed all 217 tests in a clean build with both server harnesses enabled. That includes 137 core, 65 banking and 15 Fabric tests.
+
+- On a dedicated Fabric 26.4.1 test copy, two clients checked the buyer history shortcut, private displays, page navigation, linked sales, cart checkout and sneak payment. Admin grants and configured upgrade suggestions worked. Non-operators could not grant items.
+- On Sugarcane 26.4.1 with CraftEngine, the owner opened reader sales and selected **Manage stalls**. A nearby buyer saw only their own payment history. A gold plate beside the reader applied 64 blocks and 20 stalls. Iron above it took priority with 32 blocks and 10 stalls. Restarting with the released Allium 1.0.7 Paper JAR kept both upgrades, earlier transactions and reader access. Existing language files gained the new prompts.
+
+## 1.1.0-dev.2 • 30 December 2026
+
+```sh
+./gradlew --offline clean build :stall-fabric:probeJar :stall-paper:serverTestArtifacts
+```
+
+The Java 25 build passed 137 core tests, 59 banking tests and 15 Fabric tests. No tests were skipped. The probe and server harness artifacts were compiled. The following checks used two rendered Minecraft clients on isolated loopback servers with disposable accounts.
+
+* **Fabric 26.4.1** used a copy of the Pandora instance, Fabric API 0.170.1+26.4.1 and Allium-Fabric 1.0.7-dev.2. The owner switched menus, opened the sign editor and changed a set from $2.50 to $3.50. The buyer selected the upper row by right-clicking in the air, added three different products, removed bread and paid $6.70. The inventory dye sent the cart message. `/checkout` opened the cart. A sneak-click paid once and an immediate repeat reported an empty cart.
+* **Search and reload** worked with `send_command_feedback` disabled. The buyer saw the correct price and remaining sets. A non-operator could not teleport using the shop ID. The operator arrived at the shop. Changing the required reader block hid the unlinked shop. Making readers optional showed it again. Restoring the observer requirement recognized the existing link.
+* **Sugarcane 26.4.1 aa29342** used Allium 1.0.7 and CraftEngine 26.11. The owner priced two diamonds at $2.75 via the sign and linked a `default:topaz_ore` block. A buyer received a `default:topaz` card and paid once from the cart and once by sneak-click. A repeated click made no additional payment.
+* **Recovery** on the stopped Paper test copy simulated a stale journal after the second transfer by restoring only its `PREPARED` phase. The server looked up the saved receipt and returned the order to `COMPLETE`. Balances stayed at $94.50 and $105.50. The buyer had four diamonds and the barrel had 28 of the original 32. The reader still opened checkout and `/checkout clear` emptied the cart.
+
+These tests used offline accounts restricted to loopback. Online authentication stays required by default. The Nexo 1.1.0 API signatures were checked locally. A running Nexo server, production resource packs, real power loss and a busy public economy remain untested.
+
+### Repeat the Fabric checkout fixture
+
+The [test-only probe](../stall-fabric/src/probe/java/codes/castled/stall/fabric/TestMarket.java) changes balances, player inventory, blocks and stock. Use a new disposable loopback server and empty accounts. Never install it in an existing instance.
+
+1. Add the test-only JAR from `stall-fabric/build/probe/` to the Fabric setup above. Use `-Dstall.probe=true`, `level-name=world`, `menu=TEXT_DISPLAY` and `buy-cooldown-ticks: 0`. Keep the default observer reader and required cards. Connect OwnerProbe and BuyerProbe.
+2. Create a stone floor from `-2 79 -2` to `3 79 4`. Position OwnerProbe at `0.5 80 0.5 0 30` and BuyerProbe at `1.5 80 0.5 26 30`. Wait for both clients to settle.
+3. For each step remove the old `probe-ok`, write the action name to `probe-step` in the server directory and wait for a matching `probe-ok`. Stop on `probe-failed`. Run `create`, `select` and `close` promptly to verify that a projected barter trade requires two clicks and that the dashboard responds to the swap key.
+4. Set `menu=INVENTORY` and run `stall admin reload` from the console. Run `bank` then `link`. OwnerProbe aims at the barrel and runs `/stallbank price 1 2.50` and `/stallbank price 2 3.75`. BuyerProbe uses `/stallbank card`.
+5. Run `cart` then `summary` before **each** of `invalid-card`, `full`, `sold-out`, `insufficient` and `changed-price`. For the last case set the second price to `4.75` after `summary`, then restore `3.75` after the refusal. All five cases passed with no charge or delivery.
+6. Run `cart`, `summary`, `reader` and `verified`. The run produced one completed $8.75 payment, balances of $91.25 and $8.75, four diamonds and three gold ingots delivered, and 16 diamonds and 12 ingots remaining. The repeated sneak-click left balances unchanged.
+
 ## 1.1.0-dev.1 • 30 December 2026
 
 Use Java 25. The offline option requires primed dependency caches. Never put probe builds in a real server's plugins or mods directory. Probes change blocks, balances and inventories.
@@ -16,23 +49,7 @@ The development run passed 132 shared tests, 15 Fabric tests and 7 banking tests
 * The base Fabric reward rehearsal used a connected protocol client. A full inventory held 12 pending with no item drop. After collection and logout, an offline grant of four survived restart. Two reclaim attempts ended with 16 tokens, 16 cumulative credits and nothing pending.
 * Dedicated Fabric 26.4 with Loader 0.20.1, Fabric API 0.169.3+26.4 and Allium 1.0.7-dev.1 ran the checkout below with two connected protocol clients. The projected owner control accepted a swap-hands action and the projected buyer traded one emerald for two diamonds only on the second click. The probe checked cart controls, stock and account balances on the server. This does not assess visual polish, usability at different FOVs, translation proxies or performance under load.
 
-### Repeat the Fabric integration test
-
-1. Start with an empty disposable server with `level-name=world`. Follow [the addon setup](BANKING.md) and enable `menu=TEXT_DISPLAY`. Add `stall-fabric/build/probe/Stall-Fabric-1.1.0-dev.1-test-only.jar` and start Java with `-Dstall.probe=true`. Only in a network namespace isolated from other machines, use offline login and `require-online-mode=false`. Keep a vanilla superflat overworld and allow the two clients to remain stationary.
-2. Connect OwnerProbe and BuyerProbe. Run the following console commands and wait for both clients to acknowledge the positions.
-
-```text
-fill -2 79 -2 3 79 4 stone
-tp OwnerProbe 0.5 80 0.5 0 30
-tp BuyerProbe 1.5 80 0.5 26 30
-```
-
-3. Each named step below invokes [TestMarket](../stall-fabric/src/probe/java/codes/castled/stall/fabric/TestMarket.java). Delete the previous `probe-ok`, write the step name to a temporary file in the server directory, then rename it to `probe-step`. Wait for `probe-ok`. Stop on `probe-failed` or a timeout. Run `create`, wait two seconds, run `select`, wait 0.65 seconds and run `close`. The assertions check the two-step barter, reset the test stock and check the owner action.
-4. Have OwnerProbe use `/stallbank type`, `/stallbank price 1 250` and `/stallbank price 2 375`. BuyerProbe uses `/stallbank card`. Run a fresh `cart` before each of `invalid-card`, `full`, `sold-out`, `insufficient` and `changed-price`. For the last case, set offer 2 to 475 after opening the cart, then restore 375 after the refusal. Check for zero goods and no transfer in each case.
-5. Run `cart` then `reader`. BuyerProbe runs `/stallbank reclaim`. Run `verified`. A second tap must have no effect. Expected buyer balance 91.25, owner balance 8.75, buyer goods four diamonds and three gold ingots, remaining barrel stock 16 and 12.
-6. Stop cleanly. On a fresh copy of this disposable instance, change only the completed order's phase to `PREPARED` in `world/stall-banking/`. Leave Allium's receipt, player data and barrel intact. Restart, reconnect and reposition both clients. Repeat the reclaim and `verified` step. The recovery run passed with the same goods and balances and a single completed order. This simulates a stale journal after a successful transfer. Do not modify a live order to force payment or recovery.
-
-Before public use, check the actual glass, item scale, stock labels, preview, click targets, disconnect cleanup and claim access with rendered clients at narrow and wide aspect ratios. Repeat full-stack tests with the intended server mods, physical storage, normal authentication and backup process.
+The historical dev.1 command sequence used the earlier cart and integer-cent pricing. Follow [the current setup](BANKING.md) for the sign editor, decimal prices and linked readers. Run integration checks on a disposable copy and preserve the transfer ledger, stock and player receipts together.
 
 ## Stall 1.0.6 compatibility checks
 

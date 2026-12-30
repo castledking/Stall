@@ -13,7 +13,7 @@ import codes.castled.stall.shop.Shop;
  * </pre>
  *
  * The buyer menu uses the buy column and leaves the first one empty; the owner menu puts a remove
- * button in the first column and has no buy column.
+ * button in the first column, and in a shop that sells for money its price button in the buy column.
  *
  * <p>The buyer menu has one row per complete offer, so up to three offers fit a barrel-sized menu and up
  * to six still fit on one page. The owner menu has a row per offer plus the empty row a new offer is

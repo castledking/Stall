@@ -33,7 +33,9 @@ final class CheckoutTest {
         long reserved, received;
         boolean room=true, online=true, crash, lostReply;
         int stock=5, bag;
-        public boolean ready(Order order) { return room && online && stock==5; }
+        public Optional<Refusal> obstacle(Order order) {
+            return stock!=5 ? Optional.of(Refusal.STOCK) : room && online ? Optional.empty() : Optional.of(Refusal.SPACE);
+        }
         public boolean reserve(Entry e) throws IOException {
             if (reserved>=e.sequence()) return true;
             if (stock!=5) return false;
@@ -56,12 +58,24 @@ final class CheckoutTest {
         return new Order(UUID.randomUUID(),shop,seller,buyer,List.of(new Line(offer,1,275)),
                 List.of(new Change(0,new StoredItem("minecraft:emerald","fixture"),5,2)));
     }
-    Checkout restart() throws IOException { return checkout = new Checkout(folder,economy,1000); }
+    Checkout restart() throws IOException { return checkout = new Checkout(folder,economy,1000,true); }
     @BeforeEach void setup() throws IOException { restart(); card=checkout.issue(buyer); checkout.price(offer,275); }
 
+    Refusal refusal(Order order, UUID card) {
+        return assertThrows(Refused.class,()->checkout.pay(order,card,stock)).reason();
+    }
+
+    @Test void cardsCanBeOptional() throws IOException {
+        checkout.configure(1000,false);
+        assertEquals(Phase.COMPLETE,checkout.pay(order(),null,stock));
+    }
+    @Test void aRemovedShopsPricesAreForgotten() throws IOException {
+        checkout.clearPrices(List.of(offer,UUID.randomUUID()));
+        assertEquals(0,restart().price(offer));
+    }
     @Test void replayAndCopiedOrRevokedCards() throws IOException {
         var order=order();
-        assertThrows(IllegalStateException.class,()->checkout.pay(order,UUID.randomUUID(),stock));
+        assertEquals(Refusal.CARD,refusal(order,UUID.randomUUID()));
         assertFalse(checkout.authorized(seller,card));
         assertEquals(Phase.COMPLETE,checkout.pay(order,card,stock));
         assertEquals(Phase.COMPLETE,restart().pay(order,card,stock));
@@ -77,12 +91,16 @@ final class CheckoutTest {
         assertThrows(IllegalArgumentException.class,()->checkout.price(offer,0));
         assertThrows(IllegalArgumentException.class,()->checkout.price(offer,1001));
         checkout.price(offer,300);
-        assertThrows(IllegalArgumentException.class,()->checkout.pay(order,card,stock));
+        assertEquals(Refusal.PRICE,refusal(order,card));
         checkout.price(offer,275);
+        checkout.configure(200,true);
+        assertEquals(Refusal.LIMIT,refusal(order,card));
+        checkout.configure(1000,true);
         stock.room=false;
-        assertThrows(IllegalStateException.class,()->checkout.pay(order,card,stock));
+        assertEquals(Refusal.SPACE,refusal(order,card));
         stock.room=true; stock.stock=2;
-        assertThrows(IllegalStateException.class,()->checkout.pay(order,card,stock));
+        assertEquals(Refusal.STOCK,refusal(order,card));
+        assertFalse(checkout.recorded(order.id()));
         assertEquals(0,transfers);
     }
     @Test void insufficientBalanceAndDisconnectedProvider() throws IOException {
@@ -100,7 +118,7 @@ final class CheckoutTest {
         timeout=true;
         assertThrows(IOException.class,()->checkout.pay(order(),card,stock));
         assertTrue(restart().pending(shop));
-        assertThrows(IllegalStateException.class,()->checkout.pay(order(),card,stock));
+        assertEquals(Refusal.PENDING,refusal(order(),card));
         stock.stock=1;
         assertFalse(checkout.recoverShop(shop,stock));
         assertFalse(checkout.recoverBuyer(buyer,stock));

@@ -104,6 +104,17 @@ commands:
   # /stall is always registered.
   aliases: []
 
+# --- Finding items ---------------------------------------------------------------------------------
+# /finditem buy <item> lists the shops that sell an item, /finditem sell <item> those that want it.
+# Permissions: stall.finditem (everyone), and stall.finditem.teleport (operators) to click a shop's
+# coordinates and go there.
+finditem:
+  # Turning it off takes the command away. Needs a restart.
+  enabled: true
+
+  # Most offers listed at once, the nearest first (1 to 50).
+  max-results: 15
+
 # --- Tokens ----------------------------------------------------------------------------------------
 tokens:
   # The item ID used for the stall token (for example: "paper", "player_head", "feather", "gold_nugget").
@@ -149,3 +160,6 @@ menu:
     # Buy buttons in the buyer menu.
     buy-available: "lime_dye"
     buy-unavailable: "gray_dye"
+
+    # The button that sets an offer's price, in shops that sell for money (Stall-Banking).
+    price-button: "oak_sign"

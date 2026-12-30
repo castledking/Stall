@@ -73,6 +73,16 @@ final class StallCommands
 
         dispatcher.register(Commands.literal(name)
                 .executes(context -> help(context.getSource(), shops, name))
+                .then(Commands.literal("give").requires(StallPermissions.ADMIN_COMMAND)
+                        .then(Commands.argument("player", CommandArguments.word())
+                                .suggests(CommandArguments.names(server -> Arrays.asList(server.getPlayerNames())))
+                                .then(Commands.literal("token")
+                                        .executes(ctx -> give(ctx.getSource(), shops,
+                                                StringArgumentType.getString(ctx, "player"), 1, null))
+                                        .then(Commands.argument("amount", CommandArguments.integer(1, Tokens.MAX_PER_COMMAND))
+                                                .executes(ctx -> give(ctx.getSource(), shops,
+                                                        StringArgumentType.getString(ctx, "player"),
+                                                        IntegerArgumentType.getInteger(ctx, "amount"), null))))))
                 .then(Commands.literal("token")
                         .requires(StallPermissions.TOKEN_COMMAND)
                         .executes(context -> token(context.getSource(), shops, 1))
@@ -245,12 +255,14 @@ final class StallCommands
         for (int i = 0; i < offers.size(); i++)
         {
             Offer<ItemStack> offer = offers.get(i);
+            Optional<String> price = shops.extension(shop).flatMap(extension -> extension.price(offer));
             MutableComponent line = FabricText.chat(lang.text("commands.info.offer-prefix",
                     "index", String.valueOf(i + 1)))
-                    .append(items(lang, offer.costs().items()))
+                    .append(shop.trades() ? items(lang, offer.costs().items())
+                            : FabricText.chat(price.orElse(lang.text("commands.info.nothing-yet"))))
                     .append(FabricText.chat(lang.text("commands.info.offer-arrow")))
                     .append(items(lang, offer.rewards().items()));
-            if (!offer.isComplete())
+            if (shop.trades() ? !offer.isComplete() : price.isEmpty() || offer.rewards().isEmpty())
             {
                 line.append(FabricText.chat(lang.text("commands.info.incomplete-suffix")));
             }
@@ -263,16 +275,16 @@ final class StallCommands
         ServerPlayer player = source.getPlayerOrException();
         var shop = targetShop(player, shops).orElse(null);
         if (shop == null || !shops.mayManage(player, shop)) {
-            FabricText.send(player, "&cLook at a shop you manage.");
+            FabricText.send(player, shops.lang().chat("commands.look-at-shop"));
             return 0;
         }
         try {
             shop.customize(shop.appearance().rename(name.equals("-") ? "" : name));
             shops.edited(shop);
-            FabricText.send(player, "&aShop renamed to " + shop.title());
+            FabricText.send(player, shops.lang().chat("commands.rename.done", "name", shop.title()));
             return 1;
         } catch (IllegalArgumentException bad) {
-            FabricText.send(player, "&cUse up to 32 plain characters.");
+            FabricText.send(player, shops.lang().chat("commands.rename.invalid"));
             return 0;
         }
     }
@@ -295,7 +307,7 @@ final class StallCommands
             return 0;
         }
         if (shops.locked(shop)) {
-            FabricText.sendFailure(source,"Checkout recovery is pending. The shop stays locked.");
+            FabricText.sendFailure(source, lang.chat("shops.locked"));
             return 0;
         }
         if (!shops.extraStockEmpty(player.level(), shop))
@@ -463,7 +475,7 @@ final class StallCommands
         }
     }
 
-    private static MutableComponent items(StallLang lang, List<OfferItem<ItemStack>> items)
+    static MutableComponent items(StallLang lang, List<OfferItem<ItemStack>> items)
     {
         if (items.isEmpty())
         {

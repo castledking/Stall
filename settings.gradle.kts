@@ -36,4 +36,4 @@ include("stall-core")
 include("stall-paper")
 include("stall-fabric")
 
-include("stall-banking", "stall-banking-fabric")
+include("stall-banking", "stall-banking-fabric", "stall-banking-paper")

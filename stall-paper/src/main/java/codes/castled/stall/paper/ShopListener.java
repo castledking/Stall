@@ -86,6 +86,12 @@ final class ShopListener implements Listener
         {
             return;
         }
+        if (shops.locked(shop.get()))
+        {
+            event.setCancelled(true);
+            BukkitItems.send(player, shops.lang().chat("shops.unavailable"));
+            return;
+        }
         boolean previewing = shops.isPreviewing(player.getUniqueId());
         boolean owner = shop.get().isOwner(player.getUniqueId()) && !previewing;
         boolean manager = owner || (!previewing && player.hasPermission("stall.admin"));
@@ -195,6 +201,11 @@ final class ShopListener implements Listener
             BukkitItems.send(player, shops.lang().chat("shops.double-chest-disabled"));
             return;
         }
+        if (shops.locked(shop.get()))
+        {
+            event.setCancelled(true);
+            return;
+        }
         if (shop.get().isOwner(player.getUniqueId()) || player.hasPermission("stall.admin"))
         {
             return;
@@ -268,7 +279,7 @@ final class ShopListener implements Listener
                 return;
             }
             // The owner restocking: a large barrel opens as one 54-slot view instead of the barrel's own 27.
-            if (owner && active && !player.isSneaking() && shops.grantLargeStock(player, shop, block)
+            if (owner && active && shop.trades() && !player.isSneaking() && shops.grantLargeStock(player, shop, block)
                     && shops.openStock(player, shop))
             {
                 event.setCancelled(true);
@@ -378,6 +389,11 @@ final class ShopListener implements Listener
                 event.setCancelled(true);
                 BukkitItems.send(player, shops.lang().chat("shops.belongs-to", "owner", signShop.get().ownerName()));
             }
+            return;
+        }
+        if (shops.locked(shop.get()))
+        {
+            event.setCancelled(true);
             return;
         }
         if (shop.get().isOwner(player.getUniqueId()) || player.hasPermission("stall.admin"))

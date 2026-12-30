@@ -23,7 +23,12 @@ public final class Checkout {
         }
         public int amount() { return before - after; }
     }
-    public record Order(UUID id, UUID shop, UUID seller, UUID buyer, List<Line> lines, List<Change> goods) {
+    public record Order(UUID id, UUID shop, UUID seller, UUID buyer, List<Line> lines, List<Change> goods,
+                        String shopName, codes.castled.stall.shop.ShopLocation location) {
+        // Pre-history journals have neither snapshot. They still settle using the immutable shop ID.
+        public Order(UUID id, UUID shop, UUID seller, UUID buyer, List<Line> lines, List<Change> goods) {
+            this(id,shop,seller,buyer,lines,goods,null,null);
+        }
         public Order {
             Objects.requireNonNull(id); Objects.requireNonNull(shop); Objects.requireNonNull(seller); Objects.requireNonNull(buyer);
             lines = List.copyOf(lines);
@@ -42,9 +47,17 @@ public final class Checkout {
         }
         Entry with(Phase next) { return new Entry(sequence, created, order, next); }
     }
+    /** Why an order was turned down before any money moved. */
+    public enum Refusal { CARD, PRICE, LIMIT, PENDING, STOCK, SPACE }
+    public static final class Refused extends IllegalStateException {
+        private final Refusal reason;
+        Refused(Refusal reason) { super(reason.name()); this.reason = reason; }
+        public Refusal reason() { return reason; }
+    }
     /** All methods must run under exclusive access to both inventories. Never treat failure as delivery. */
     public interface Inventory {
-        boolean ready(Order order) throws IOException;
+        /** What keeps the order from being delivered now, or empty if nothing does. */
+        Optional<Refusal> obstacle(Order order) throws IOException;
         boolean reserve(Entry entry) throws IOException;
         boolean deliver(Entry entry) throws IOException;
     }
@@ -53,7 +66,8 @@ public final class Checkout {
     }
     private final EconomyProvider economy;
     private final BankFiles files;
-    private final long maxTotal;
+    private volatile long maxTotal;
+    private volatile boolean cardRequired;
     private final Set<UUID> unsettled = new LinkedHashSet<>();
     private final Map<UUID,Entry> journal = new LinkedHashMap<>();
     private final Map<UUID,List<UUID>> byShop = new HashMap<>(), byBuyer = new HashMap<>();
@@ -61,10 +75,9 @@ public final class Checkout {
     private long sequence;
     private boolean broken;
 
-    public Checkout(Path folder, EconomyProvider economy, long maxTotal) throws IOException {
+    public Checkout(Path folder, EconomyProvider economy, long maxTotal, boolean cardRequired) throws IOException {
         this.economy = Objects.requireNonNull(economy);
-        if (maxTotal < 1) throw new IllegalArgumentException("Invalid price ceiling");
-        this.maxTotal = maxTotal;
+        configure(maxTotal,cardRequired);
         files = new BankFiles(folder);
         settings = Files.notExists(folder.resolve("accounts.json"))
                 ? new Settings(Map.of(),Map.of()) : files.read("accounts.json",Settings.class);
@@ -80,6 +93,11 @@ public final class Checkout {
             sequence = e.sequence;
             index(e);
         }
+    }
+    public void configure(long maxTotal, boolean cardRequired) {
+        if (maxTotal < 1) throw new IllegalArgumentException("Invalid price ceiling");
+        this.maxTotal = maxTotal;
+        this.cardRequired = cardRequired;
     }
     private void index(Entry e) {
         if (e.phase == Phase.COMPLETE || e.phase == Phase.CANCELLED) unsettled.remove(e.order.id);
@@ -113,8 +131,10 @@ public final class Checkout {
         cards.remove(player);
         settings(new Settings(cards,settings.prices));
     }
+    /** The player's working card, if they were ever given one and didn't revoke it. */
+    public synchronized Optional<UUID> card(UUID player) { return Optional.ofNullable(settings.cards.get(player)); }
     public synchronized boolean authorized(UUID player, UUID card) {
-        return card != null && card.equals(settings.cards.get(player));
+        return !cardRequired || card != null && card.equals(settings.cards.get(player));
     }
     public synchronized void price(UUID offer, long cents) throws IOException {
         if (cents <= 0 || cents > maxTotal) throw new IllegalArgumentException("Price outside configured range");
@@ -122,6 +142,11 @@ public final class Checkout {
         prices.put(offer,cents);
         settings(new Settings(settings.cards,prices));
     }
+    public synchronized void clearPrices(Collection<UUID> offers) throws IOException {
+        var prices = new HashMap<>(settings.prices);
+        if (prices.keySet().removeAll(offers)) settings(new Settings(settings.cards,prices));
+    }
+    public long maxTotal() { return maxTotal; }
     public synchronized long price(UUID offer) { return settings.prices.getOrDefault(offer,0L); }
     public synchronized List<Entry> history(UUID player) {
         return journal.values().stream().filter(e -> e.order.buyer.equals(player) || e.order.seller.equals(player)).toList();
@@ -130,22 +155,26 @@ public final class Checkout {
         return byShop.getOrDefault(shop,List.of()).stream().map(journal::get)
                 .anyMatch(e -> e.phase == Phase.PAID || e.phase == Phase.PREPARED);
     }
+    /** Whether a transfer may have been made for this order. */
+    public synchronized boolean recorded(UUID order) { return journal.containsKey(order); }
     public synchronized List<Entry> unresolved() {
         return unsettled.stream().map(journal::get).toList();
     }
 
     /** The only code path that initiates a transfer. Retries of an existing order never initiate one. */
     public synchronized Phase pay(Order order, UUID card, Inventory inventory) throws IOException {
-        if (broken || !authorized(order.buyer,card)) throw new IllegalStateException("Card unavailable");
+        if (broken) throw new IllegalStateException("Banking storage needs recovery");
+        if (!authorized(order.buyer,card)) throw new Refused(Refusal.CARD);
         Entry prior = journal.get(order.id);
         if (prior != null) {
             if (!prior.order.equals(order)) throw new IllegalStateException("Cart contents changed");
             return prior.phase;
         }
-        if (order.total() > maxTotal || order.lines.stream().anyMatch(l -> price(l.offer) != l.unit))
-            throw new IllegalArgumentException("Prices changed or total too high");
-        if (pending(order.shop) || !recoverBuyer(order.buyer,inventory) || !inventory.ready(order))
-            throw new IllegalStateException("Stock, balance or inventory unavailable");
+        if (order.lines.stream().anyMatch(l -> price(l.offer) != l.unit)) throw new Refused(Refusal.PRICE);
+        if (order.total() > maxTotal) throw new Refused(Refusal.LIMIT);
+        if (pending(order.shop) || !recoverBuyer(order.buyer,inventory)) throw new Refused(Refusal.PENDING);
+        var obstacle = inventory.obstacle(order);
+        if (obstacle.isPresent()) throw new Refused(obstacle.get());
         Entry e = save(new Entry(Math.incrementExact(sequence),System.currentTimeMillis(),order,Phase.PREPARED));
         sequence = e.sequence;
         e = resolve(e,false);

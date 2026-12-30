@@ -27,7 +27,18 @@ public final class Screen {
     public static Button tile(String action, int index) {
         return new Button(action, (index % 3 - 1) * 98, 39 - (index / 3) * 39, 94, 36);
     }
-    public static Button offer(String id, int row) {
-        return new Button(id, 0, 44 - row * 17, 294, 15);
+    /** Most rows a list shows at once. */
+    public static final int ROWS = 6;
+    /** Whether {@code count} rows leave room for big ones. */
+    public static boolean large(int count) { return count <= 3; }
+    /** Row {@code row} of a list of {@code count}: up to three large ones in the middle, or six that fill the screen. */
+    public static Button offer(String id, int row, int count) {
+        return large(count) ? new Button(id, 0, (count - 1) * 20 - row * 40, 300, 37)
+                : new Button(id, 0, 49 - row * 20.6, 300, 19);
+    }
+    /** Button {@code index} of {@code count} along the bottom edge. */
+    public static Button footer(String id, int index, int count) {
+        double room = 304.0 / count;
+        return new Button(id, -152 + (index + .5) * room, -79, Math.min(room - 4, 120), 22);
     }
 }

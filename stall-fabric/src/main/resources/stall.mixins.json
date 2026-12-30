@@ -3,10 +3,13 @@
   "package": "codes.castled.stall.fabric.mixin",
   "compatibilityLevel": "JAVA_25",
   "mixins": [
+    "BlockItemMixin",
     "ChestBlockMixin",
     "ScreenInputMixin",
     "HopperBlockEntityMixin",
+    "PistonBaseBlockMixin",
     "ServerExplosionMixin",
+    "SignAnswerMixin",
     "SignBlockEntityMixin"
   ],
   "injectors": {

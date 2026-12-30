@@ -1,0 +1,66 @@
+# Stall-Banking settings.
+#
+# Missing settings are filled in on startup or `/bank reload`, and your own settings are kept.
+# Keep config-version as it is: it is used to update this file cleanly when new versions come out.
+config-version: 1
+
+# --- Card readers ----------------------------------------------------------------------------------
+card-reader:
+  # Whether owners must place a card reader and link their stalls to it before anyone can pay there.
+  # The owner places the block near their stalls and right-clicks it to choose which ones it serves.
+  # Set to false to let buyers pay near any stall with /cart alone. Card readers still work then.
+  required: true
+
+  # Use a block ID such as "observer". Paper also accepts a custom block from CraftEngine
+  # or Nexo, such as "craftengine:mypack:card_reader" or "nexo:card_reader".
+  block: "observer"
+
+  # How far from the card reader its stalls can be, in blocks (1 to 64). Buyers also have to be about
+  # this close to it to pay.
+  radius: 16
+
+  # Most stalls one card reader can be linked to (1 to 45).
+  max-stalls: 5
+
+  # An upgrade directly above the reader takes priority, then below, then a horizontal neighbor.
+  # Add another named section here to define a tier. Use lowercase letters, numbers, _ or -.
+  upgrades:
+    enabled: true
+    # Only marked items from /bank give count by default. Set false for ordinary blocks.
+    special-items: true
+    iron:
+      block: "heavy_weighted_pressure_plate"
+      radius: 32
+      max-stalls: 10
+    gold:
+      block: "light_weighted_pressure_plate"
+      radius: 64
+      max-stalls: 20
+
+  # Whether sneaking and right-clicking a card reader pays for the whole cart at once.
+  quick-pay: true
+
+  # Show floating text above card readers.
+  label: true
+
+# --- Bank cards ------------------------------------------------------------------------------------
+card:
+  # Whether buyers need their bank card in their inventory to pay. It's free: they get it the first time
+  # they pay, and /bank card replaces a lost one.
+  required: true
+
+  # Use an item ID such as "paper". Paper also accepts a custom item from CraftEngine
+  # or Nexo, such as "craftengine:mypack:bank_card" or "nexo:bank_card".
+  item: "paper"
+
+# --- Money -----------------------------------------------------------------------------------------
+money:
+  # Written in front of every amount.
+  currency: "$"
+
+  # The most one payment to one stall can be.
+  max-payment: 1000000
+
+  # Refuse to run while the server doesn't check accounts, because anyone could then pay as someone else.
+  # Only turn this off behind a proxy that checks them, or on a test server.
+  require-online-mode: true

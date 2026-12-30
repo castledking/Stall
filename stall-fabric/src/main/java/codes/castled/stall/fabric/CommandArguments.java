@@ -77,7 +77,7 @@ public final class CommandArguments
     }
 
     @SuppressWarnings("unchecked")
-    static SuggestionProvider<CommandSourceStack> names(Function<MinecraftServer, Iterable<String>> names)
+    public static SuggestionProvider<CommandSourceStack> names(Function<MinecraftServer, Iterable<String>> names)
     {
         if (!SPLIT_TREES) return (context, builder) -> suggest(names.apply(context.getSource().getServer()), builder);
         try

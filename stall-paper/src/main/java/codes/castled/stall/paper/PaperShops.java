@@ -26,6 +26,7 @@ import codes.castled.stall.trade.SlotChange;
 import codes.castled.stall.trade.SlotInventory;
 import codes.castled.stall.trade.TradePlan;
 import codes.castled.stall.trade.TradePlanner;
+import codes.castled.stall.menu.MarketExtension;
 import org.bukkit.Bukkit;
 import org.bukkit.GameMode;
 import org.bukkit.NamespacedKey;
@@ -204,6 +205,7 @@ final class PaperShops
             if (!tokenReturns.retire(shop, this::saveReturns) || !registry.remove(shop)) return;
             if (persistence != null) persistence.archiveShop(shop, tokenReturns, "container missing or owned by another shop");
         }
+        extension(shop).ifPresent(market -> market.removed(shop));
         viewers.of(shop.id()).forEach(this::close);
         plugin.getLogger().info("Archived orphaned shop " + shop.id() + " at " + shop.location()
                 + "; its owner can collect any returned token with /stall reclaim.");
@@ -274,7 +276,7 @@ final class PaperShops
      * under {@code <world>/dimensions/<namespace>/<path>}, and Paper reports a world's folder as that
      * dimension folder, so the save folder is three levels up from the overworld's.
      */
-    private static Path levelDirectory()
+    static Path levelDirectory()
     {
         Path overworld = Bukkit.getWorlds().getFirst().getWorldFolder().toPath().toAbsolutePath().normalize();
         Path dimension = Path.of("dimensions", "minecraft", "overworld");
@@ -732,9 +734,10 @@ final class PaperShops
      */
     TokenReturn remove(Shop<ItemStack> shop, Player actor, Block broken)
     {
-        if (actor != null && !canAccess(actor, shop)) return TokenReturn.NONE;
+        if (locked(shop) || actor != null && !canAccess(actor, shop)) return TokenReturn.NONE;
         if (!registry.isCurrent(shop) || !tokenReturns.retire(shop, this::saveReturns)) return TokenReturn.NONE;
         if (!registry.remove(shop)) return TokenReturn.NONE;
+        extension(shop).ifPresent(market -> market.removed(shop));
         cases.remove(shop.id());
         if (persistence != null)
         {
@@ -828,8 +831,36 @@ final class PaperShops
 
     // --- Menus --------------------------------------------------------------------------------------
 
+    final Map<String, MarketExtension<Player, ItemStack>> extensions = new java.util.HashMap<>();
+
+    Optional<MarketExtension<Player, ItemStack>> extension(Shop<ItemStack> shop) {
+        return Optional.ofNullable(extensions.get(shop.appearance().type()));
+    }
+
+    boolean locked(Shop<ItemStack> shop) {
+        return !shop.trades() && extension(shop).map(market -> market.locked(shop)).orElse(true);
+    }
+
+    List<Offer<ItemStack>> selling(Shop<ItemStack> shop) {
+        return MarketExtension.selling(shop, extensions.get(shop.appearance().type()));
+    }
+
+    void editPrice(OwnerMenu menu, UUID offer) {
+        int revision = menu.revision();
+        Player player = menu.viewer();
+        scheduler.laterEntity(player, () -> {
+            if (player.getOpenInventory().getTopInventory() != menu.getInventory()
+                    || menu.shop().revision() != revision || !mayManage(player, menu.shop())) return;
+            extension(menu.shop()).ifPresent(market -> market.editPrice(player, menu.shop(), offer));
+        });
+    }
+
+    void openOffers(Player player, Shop<ItemStack> shop) {
+        if (mayManage(player, shop)) open(player, new OwnerMenu(this, player, shop));
+    }
+
     boolean mayManage(Player player, Shop<ItemStack> shop) {
-        if (!canAccess(player, shop) || !isActive(shop) || !player.isOnline()
+        if (!canAccess(player, shop) || !isActive(shop) || locked(shop) || !player.isOnline()
                 || !(shop.isOwner(player.getUniqueId()) || player.hasPermission("stall.admin"))) return false;
         var pos = shop.location();
         return player.getEyeLocation().distanceSquared(new org.bukkit.Location(player.getWorld(),
@@ -839,12 +870,16 @@ final class PaperShops
         return presentation.customize() && p.hasPermission("stall.display");
     }
     List<Management.Control> controls(Player player, Shop<ItemStack> shop) {
-        return Management.controls(shop, customize(player));
+        var buttons = Management.controls(shop, customize(player));
+        for (var extension : extensions.values()) {
+            if (extension.available(player)) buttons.addAll(extension.controls(player, shop));
+        }
+        return buttons;
     }
     void openBuyerMenu(Player player, Shop<ItemStack> shop) {
         if (!canAccess(player, shop)) return;
-        if (!shop.appearance().open() || !shop.appearance().type().equals("trade")) {
-            BukkitItems.send(player, "&eThis shop is currently unavailable.");
+        if (!shop.appearance().open() || locked(shop)) {
+            BukkitItems.send(player, "§eThis shop is currently unavailable.");
             return;
         }
         open(player, new BuyerMenu(this, player, shop));
@@ -879,11 +914,19 @@ final class PaperShops
             case "rename", "restock" -> {
                 player.closeInventory();
                 BukkitItems.send(player, action.equals("restock")
-                        ? "&bRight-click your container without sneaking to restock it."
-                        : "&bLook at your shop and use /stall rename <name> or /stall rename - to reset.");
+                        ? "§bRight-click your container without sneaking to restock it."
+                        : "§bLook at your shop and use /stall rename <name> or /stall rename - to reset.");
                 return;
             }
-            default -> { return; }
+            default -> {
+                for (var extension : extensions.values()) {
+                    if (extension.available(player) && extension.controls(player, shop).stream().anyMatch(c -> c.action().equals(action))) {
+                        extension.manage(player, shop, action);
+                        break;
+                    }
+                }
+                return;
+            }
         }
         edited(shop);
     }
@@ -912,7 +955,7 @@ final class PaperShops
         Shop<ItemStack> shop = menu.shop();
         Player player = menu.viewer();
         if (!(menu instanceof BuyerMenu) && !mayManage(player, shop)) return false;
-        if (!canAccess(player, shop) || stock(shop).isEmpty() || !isActive(shop))
+        if (!canAccess(player, shop) || stock(shop).isEmpty() || !isActive(shop) || locked(shop))
         {
             return false;
         }
@@ -1050,7 +1093,7 @@ final class PaperShops
             return;
         }
         Shop<ItemStack> shop = menu.shop();
-        if (!player.hasPermission("stall.use") || !shop.appearance().open() || !shop.appearance().type().equals("trade")) return;
+        if (!player.hasPermission("stall.use") || !shop.appearance().open()) return;
         // Closing an inventory inside its own click event is unsafe; closeInvalidMenus closes it shortly.
         if (!stillValid(menu))
         {
@@ -1060,6 +1103,12 @@ final class PaperShops
         {
             menu.render();
             BukkitItems.send(player, messages.chat("trades.shop-changed"));
+            return;
+        }
+        if (!shop.trades())
+        {
+            extension(shop).filter(market -> market.available(player))
+                    .ifPresent(market -> market.buy(player, shop, menu.revision(), offerId));
             return;
         }
         Optional<Offer<ItemStack>> offer = shop.offer(offerId);

@@ -6,9 +6,11 @@ import codes.castled.stall.menu.OfferEditor;
 import codes.castled.stall.offer.Offer;
 import codes.castled.stall.shop.PlayerOverrides;
 import codes.castled.stall.shop.PlayerSettings;
+import codes.castled.stall.shop.Appearance;
 import codes.castled.stall.shop.Shop;
 import codes.castled.stall.menu.Management;
 import codes.castled.stall.menu.MarketExtension;
+import codes.castled.stall.menu.Panel;
 import codes.castled.stall.shop.ShopAnchor;
 import codes.castled.stall.shop.ShopLocation;
 import codes.castled.stall.shop.StallSigns;
@@ -686,6 +688,7 @@ final class FabricShops implements StallMarket
     {
         if (locked(shop) || !registry.isCurrent(shop) || !tokenReturns.retire(shop, this::saveReturns)) return TokenReturn.NONE;
         if (!registry.remove(shop)) return TokenReturn.NONE;
+        extensions.values().forEach(extension -> extension.removed(shop));
         if (persistence != null)
         {
             persistence.deleteShop(shop);
@@ -847,26 +850,35 @@ final class FabricShops implements StallMarket
             return false;
         }
     }
-    Optional<MarketExtension.Indicator<ItemStack>> indicator(Shop<ItemStack> shop) {
-        var extension = extensions.get(shop.appearance().type());
-        return extension == null ? Optional.empty() : extension.indicator(shop);
-    }
-    boolean reader(ServerPlayer player, Shop<ItemStack> shop) {
-        var extension = extensions.get(shop.appearance().type());
-        return extension != null && extension.available(player) && mayBuy(player,shop) && extension.useReader(player,shop);
-    }
     private final Map<String, MarketExtension<ServerPlayer,ItemStack>> extensions = new java.util.LinkedHashMap<>();
 
     public java.util.Collection<Shop<ItemStack>> shops() { return registry.all(); }
 
+    /** What sells a shop that doesn't trade items, or empty for one that does or whose add-on is missing. */
+    Optional<MarketExtension<ServerPlayer,ItemStack>> extension(Shop<ItemStack> shop) {
+        return Optional.ofNullable(extensions.get(shop.appearance().type()));
+    }
+    java.util.Collection<MarketExtension<ServerPlayer,ItemStack>> extensions() { return extensions.values(); }
+
+    /** The offers buyers see. */
+    List<Offer<ItemStack>> selling(Shop<ItemStack> shop) {
+        return MarketExtension.selling(shop, extensions.get(shop.appearance().type()));
+    }
+    public List<Shop<ItemStack>> nearby(ShopLocation block, int range) {
+        return registry.nearby(block.world(), block.x(), block.y(), block.z(), range);
+    }
+    public int timesInStock(Level level, Shop<ItemStack> shop, Offer<ItemStack> offer) {
+        return stock(level, shop).map(FabricShops::stockSlots).map(slots -> planner.timesInStock(offer, slots)).orElse(0);
+    }
+
     public void register(MarketExtension<ServerPlayer,ItemStack> extension) {
-        if ("trade".equals(extension.type()) || extensions.putIfAbsent(extension.type(), extension) != null)
+        if (Appearance.TRADE.equals(extension.type()) || extensions.putIfAbsent(extension.type(), extension) != null)
             throw new IllegalArgumentException("Duplicate shop type");
     }
     public Optional<Shop<ItemStack>> target(ServerPlayer player) { return StallCommands.targetShop(player, this); }
     boolean locked(Shop<ItemStack> shop) {
         var extension = extensions.get(shop.appearance().type());
-        return extension != null ? extension.locked(shop) : !shop.appearance().type().equals("trade");
+        return extension != null ? extension.locked(shop) : !shop.trades();
     }
     boolean inReach(ServerPlayer player, Shop<ItemStack> shop) {
         return !player.isRemoved() && player.isAlive() && !player.isSpectator() && registry.isCurrent(shop)
@@ -890,13 +902,7 @@ final class FabricShops implements StallMarket
     }
     void openBuyerMenu(ServerPlayer player, Shop<ItemStack> shop) {
         if (!mayBuy(player, shop)) {
-            FabricText.send(player, "&eThis shop is currently unavailable.");
-            return;
-        }
-        if (!shop.appearance().type().equals("trade")) {
-            var ext = extensions.get(shop.appearance().type());
-            if (ext != null && ext.available(player)) ext.browse(player, shop);
-            else FabricText.send(player, "&eCheckout unavailable.");
+            FabricText.send(player, lang.chat("shops.unavailable"));
             return;
         }
         if (!render(player, shop, false)) inventory(player, shop, false);
@@ -936,21 +942,16 @@ final class FabricShops implements StallMarket
             case "status" -> shop.customize(a.toggle());
             case "glass" -> shop.customize(a.showcase());
             case "speed" -> shop.customize(a.speed());
-            case "offers" -> { open(player, shop, ItemStack.EMPTY, true); return; }
+            case "offers" -> { openOffers(player, shop); return; }
             case "preview" -> {
-                if (a.type().equals("trade")) {
-                    if (a.open() && StallPermissions.has(player,StallPermissions.USE)) openBuyerMenu(player,shop);
-                    else inventory(player,shop,false);
-                }
-                else openBuyerMenu(player, shop);
+                if (a.open() && StallPermissions.has(player,StallPermissions.USE)) openBuyerMenu(player,shop);
+                else inventory(player,shop,false);
                 return;
             }
             case "stock", "dashboard" -> { dashboard(player,shop,action.equals("stock")); return; }
             case "rename", "restock" -> {
                 player.closeContainer();
-                FabricText.send(player, action.equals("restock")
-                        ? "&bRight-click your container without sneaking to restock it."
-                        : "&bLook at your shop and use /stall rename <name> or /stall rename - to reset.");
+                FabricText.send(player, lang.chat(action.equals("restock") ? "shops.restock-hint" : "shops.rename-hint"));
                 return;
             }
             default -> { for (var extension : extensions.values()) if (extension.available(player)
@@ -961,6 +962,87 @@ final class FabricShops implements StallMarket
         }
         edited(shop);
     }
+
+    public void openOffers(ServerPlayer player, Shop<ItemStack> shop) {
+        if (mayManage(player, shop)) open(player, shop, ItemStack.EMPTY, true);
+    }
+
+    /** Opens the price editor at the end of the tick, never inside the click that asked for it. */
+    void editPrice(OwnerMenu menu, UUID offer) {
+        endOfTick.add(() -> {
+            var player = menu.viewer();
+            if (player.containerMenu != menu || !mayManage(player, menu.shop())) return;
+            extension(menu.shop()).filter(ext -> ext.available(player))
+                    .ifPresent(ext -> ext.editPrice(player, menu.shop(), offer));
+        });
+    }
+
+    /** The placement hook runs after the world accepted the change and before the item is consumed. */
+    void placed(ServerPlayer player, BlockPos pos, ItemStack item) {
+        if (extensions.isEmpty()) return;
+        var level = player.level();
+        var placed = pos.immutable();
+        var stack = item.copy();
+        endOfTick.add(() -> {
+            if (player.level() != level || !level.isLoaded(placed) || player.isRemoved()) return;
+            if (!(stack.getItem() instanceof net.minecraft.world.item.BlockItem source)
+                    || !level.getBlockState(placed).is(source.getBlock())) return;
+            for (var extension : extensions.values()) extension.placed(player, locate(level, placed), stack);
+        });
+    }
+
+    // --- Panels and prompts --------------------------------------------------------------------------
+
+    private final SignPrompts prompts = new SignPrompts();
+
+    public void show(ServerPlayer player, Panel<ItemStack> panel) {
+        endOfTick.add(() -> {
+            if (!player.isAlive() || player.isRemoved() || !panel.valid()) return;
+            if (player.containerMenu != player.inventoryMenu) player.closeContainer();
+            if (!displays.show(player, panel)) openPanel(player, panel);
+        });
+    }
+
+    private void openPanel(ServerPlayer player, Panel<ItemStack> panel) {
+        player.openMenu(new SimpleMenuProvider((id, inventory, opener) -> new PanelMenu(id, player, panel, this),
+                FabricText.chat(panel.title())));
+    }
+
+    void panelClick(PanelMenu menu, String target, boolean all) {
+        endOfTick.add(() -> {
+            var player = menu.viewer();
+            if (player.containerMenu != menu || !menu.stillValid(player)) return;
+            switch (menu.panel().click(target, all)) {
+                case REDRAW -> { if (player.containerMenu == menu) redraw(menu); }
+                case CLOSE -> { if (player.containerMenu == menu) player.closeContainer(); }
+                case REPLACED -> { }
+            }
+        });
+    }
+
+    private void redraw(PanelMenu menu) {
+        if (menu.wantedRows() == menu.rows()) menu.render();
+        else if (menu.claimReopen()) {
+            // As in reopen(): no close packet, so the mouse stays where it is.
+            menu.viewer().doCloseContainer();
+            openPanel(menu.viewer(), menu.panel());
+        }
+    }
+
+    public void ask(ServerPlayer player, List<String> lines, java.util.function.Consumer<String> answer) {
+        if (!prompts.ask(player, lines, answer)) answer.accept("");
+    }
+
+    boolean answered(ServerPlayer player, net.minecraft.network.protocol.game.ServerboundSignUpdatePacket packet, String text) {
+        Runnable answer = prompts.answer(player, packet, text);
+        if (answer != null) endOfTick.add(answer);
+        return answer != null;
+    }
+
+    public void tell(ServerPlayer player, String message) { FabricText.send(player, message); }
+    public Component itemText(String text) { return FabricText.itemLine(text); }
+    public codes.castled.stall.trade.StackRules<ItemStack> stackRules() { return FabricStackRules.INSTANCE; }
+    public boolean isCurrent(Shop<ItemStack> shop) { return registry.isCurrent(shop); }
 
     private void open(ServerPlayer player, Shop<ItemStack> shop, ItemStack carried, boolean owner)
     {
@@ -1013,6 +1095,15 @@ final class FabricShops implements StallMarket
         for (StallMenu menu : viewers.all())
         {
             update(menu);
+        }
+    }
+
+    /** Redraws open panels, which show live stock and prices too. */
+    void refreshPanels(MinecraftServer server)
+    {
+        for (ServerPlayer player : server.getPlayerList().getPlayers())
+        {
+            if (player.containerMenu instanceof PanelMenu menu) redraw(menu);
         }
     }
 
@@ -1076,6 +1167,7 @@ final class FabricShops implements StallMarket
     void forget(UUID player)
     {
         displays.forget(player);
+        prompts.forget(player);
         signs.forget(player);
         signViews.forget(player);
         throttle.forget(player);
@@ -1096,12 +1188,17 @@ final class FabricShops implements StallMarket
     }
 
     public void buy(ServerPlayer player, Shop<ItemStack> shop, int revision, UUID offerId) {
-        if (!mayBuy(player, shop) || !shop.appearance().type().equals("trade")) return;
+        if (!mayBuy(player, shop)) return;
         ServerLevel level = player.level();
         StallConfig current = config;
         StallLang messages = lang;
         if (!throttle.tryAcquire(player.getUUID(), level.getServer().getTickCount(), current.buyCooldownTicks()))
         {
+            return;
+        }
+        if (!shop.trades())
+        {
+            extension(shop).filter(ext -> ext.available(player)).ifPresent(ext -> ext.buy(player, shop, revision, offerId));
             return;
         }
         if (revision != shop.revision())

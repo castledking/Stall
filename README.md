@@ -14,7 +14,7 @@
 
 Stall shops are real blocks with real stock. There is no client mod and no resource pack, and no stock kept in a plugin file: what a shop sells is whatever sits in its container, and players on an unmodified client can use every part of it.
 
-> **1.1 development build** • Read the [upgrade and reward guide](docs/MANAGEMENT.md) before opening existing worlds. Back up the token ledger and player data together. See [test coverage](docs/TESTING.md) and the optional [Stall-Banking preview](docs/BANKING.md).
+> **[Stall 1.1.0](https://modrinth.com/plugin/stall)** • Read the [upgrade and reward guide](docs/MANAGEMENT.md) before opening existing worlds. Back up the token ledger and player data together. See [test coverage](docs/TESTING.md) and the optional [Stall-Banking addon](docs/BANKING.md).
 
 ---
 
@@ -50,8 +50,10 @@ in `config.yml`, and `/stall admin reload` applies changes.
 
 ## Features
 
+- **Shop search** with `/finditem buy diamond` or `/finditem sell oak log`. Operators can click the coordinates to visit a shop.
+- **[Stall-Banking](docs/BANKING.md)** adds per-offer prices, a shared shopping cart, upgradeable readers and a private `/bank history` display on dedicated Fabric and conventional Paper. It requires Allium's native economy.
 - **Owner dashboard** for sales status, naming, offers, stock, previews and display settings. Nearby players see a glass case that cycles through up to six products on Fabric and conventional Paper or Spigot. Regionized servers keep signs and inventory menus.
-- **Optional display menus** on Fabric. Set `menu=TEXT_DISPLAY` in [display.properties](docs/examples/display.properties) for projected owner and buyer controls. Inventory remains the default.
+- **Optional display menus** on Fabric. Set `menu=TEXT_DISPLAY` in [display.properties](docs/examples/display.properties) for projected owner, buyer, reader and cart controls. Inventory remains the default.
 - **Persistent rewards** for rank promotions, offline grants, full inventories and shop refunds. Free up space and run `/stall reclaim`. Give each promotion its own retry-safe ID, for example `stall admin give Sam 12 season4.gold.118`.
 
 - **Physical shops:** a shop is a vanilla barrel, chest, trapped chest or shulker box, and its contents are the shop's stock. Payments go into the same container.
@@ -74,7 +76,7 @@ in `config.yml`, and `/stall admin reload` applies changes.
 
 ## Requirements
 
-Stall 1.0.6 adds Minecraft 26.4 and 26.4.1. Use the same two server downloads across the supported versions.
+Choose the base [Stall download](https://modrinth.com/plugin/stall) for your server. Money shops also require Allium 1.0.7 and the matching Stall-Banking supplementary file on dedicated Fabric or conventional Paper.
 
 | Platform | Minecraft | Java | Also needs |
 | --- | --- | --- | --- |
@@ -101,6 +103,9 @@ LuckPerms is optional on both platforms. Without a permission plugin or mod, Sta
 | `/stall reclaim` | Collect pending grants and refunds that fit in your inventory. |
 | `/stall preview` | See your own shops the way buyers do, to test them. |
 | `/stall messages [purchases\|sales]` | Turn your purchase confirmations, sale messages, or both off or back on. |
+| `/stall give <player> token [amount]` | Grant shop tokens with `stall.admin`. |
+| `/bank history` | Review your purchases and sales across all stalls with Stall-Banking. |
+| `/bank give <card or upgrade> [amount]` | Give yourself cards or reader upgrades with `stall.admin`. |
 | `/stall admin give <player-or-uuid> [amount] [event-id]` | Credit tokens, including offline rewards. Reuse an event ID for retries. |
 | `/stall admin max <limit\|offers> <set\|add\|take> <player> <amount>` | Set, add, or take from a player's shop limit or max offers override. |
 | `/stall admin max <limit\|offers> reset <player>` | Reset a player's shop limit or max offers override. |
@@ -169,6 +174,7 @@ Building needs Java 25.
 | `stall-paper` | The plugin for Spigot, Paper, Purpur and Folia. | `stall-paper/build/libs/Stall-Paper-<version>.jar` |
 | `stall-fabric` | The Fabric mod. Install it with Fabric API. | `stall-fabric/build/libs/Stall-Fabric-<version>.jar` |
 | `stall-banking` | Cart settlement, order journal and provider contract. | bundled in the addon |
+| `stall-banking-paper` | Optional Paper addon with Allium transfers and CraftEngine or Nexo reader and card support. | `stall-banking-paper/build/libs/Stall-Banking-Paper-<version>.jar` |
 | `stall-banking-fabric` | Optional server addon for the receipt-enabled Allium native economy. | `stall-banking-fabric/build/libs/Stall-Banking-Fabric-<version>.jar` |
 
 [docs/TESTING.md](docs/TESTING.md) is the checklist for testing a build in game.

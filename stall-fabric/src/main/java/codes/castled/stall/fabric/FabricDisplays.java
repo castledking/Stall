@@ -1,6 +1,7 @@
 package codes.castled.stall.fabric;
 
 import codes.castled.stall.menu.MenuRenderer;
+import codes.castled.stall.menu.Panel;
 import codes.castled.stall.menu.Showcase;
 import codes.castled.stall.shop.Shop;
 import net.minecraft.server.MinecraftServer;
@@ -18,8 +19,8 @@ final class FabricDisplays implements MenuRenderer<ServerPlayer,ItemStack> {
     private static final class Views {
         final ServerLevel level;
         final ServerPlayer owner;
-        final Map<UUID,PacketSurface> cases = new HashMap<>();
-        ShopScreen screen;
+        final Map<Object,PacketSurface> cases = new HashMap<>();
+        ProjectedScreen screen;
         Views(ServerPlayer p) { this.level = p.level(); this.owner = p; }
         void close() {
             cases.values().forEach(PacketSurface::close);
@@ -31,12 +32,17 @@ final class FabricDisplays implements MenuRenderer<ServerPlayer,ItemStack> {
     FabricDisplays(FabricShops shops) { this.shops = shops; }
 
     @Override public boolean open(ServerPlayer p, Shop<ItemStack> shop, boolean owner) {
-        if (disabled || !"TEXT_DISPLAY".equals(shops.presentation.mode()) || p.containerMenu != p.inventoryMenu)
+        return open(p, () -> new ShopScreen(shops, p, shop, owner), false);
+    }
+    boolean show(ServerPlayer p, Panel<ItemStack> panel) { return open(p, () -> new PanelScreen(shops, p, panel), panel instanceof codes.castled.stall.menu.HistoryPanel<?>); }
+
+    private boolean open(ServerPlayer p, java.util.function.Supplier<ProjectedScreen> factory, boolean force) {
+        if (disabled || !force && !"TEXT_DISPLAY".equals(shops.presentation.mode()) || p.containerMenu != p.inventoryMenu)
             return false;
         var views = views(p);
         try {
             if (views.screen != null) views.screen.close();
-            views.screen = new ShopScreen(shops, p, shop, owner);
+            views.screen = factory.get();
             views.screen.update(true);
             return true;
         } catch (LinkageError | RuntimeException ex) { fail(ex); return false; }
@@ -51,6 +57,11 @@ final class FabricDisplays implements MenuRenderer<ServerPlayer,ItemStack> {
         return players.computeIfAbsent(p.getUUID(), id -> new Views(p));
     }
     void forget(UUID id) { players.remove(id); }
+    boolean target(ServerPlayer p, int id) {
+        var state = players.get(p.getUUID());
+        return state != null && state.owner == p && state.level == p.level()
+                && state.screen != null && state.screen.targeted(id);
+    }
     boolean interact(ServerPlayer p) {
         var state = players.get(p.getUUID());
         if (state == null || state.screen == null) return false;
@@ -78,8 +89,8 @@ final class FabricDisplays implements MenuRenderer<ServerPlayer,ItemStack> {
                         views.screen = null;
                     } else if ((tick & 1) == 0) screen.update(false);
                 }
-                if (Math.floorMod(tick + p.getId(),5) == 0 && (shops.presentation.enabled() || !views.cases.isEmpty()))
-                    refresh(p, views, tick);
+                if (Math.floorMod(tick + p.getId(),5) == 0 && (shops.presentation.enabled() || !views.cases.isEmpty()
+                        || !shops.extensions().isEmpty())) refresh(p, views, tick);
             }
         } catch (RuntimeException | LinkageError error) { fail(error); }
     }
@@ -94,8 +105,23 @@ final class FabricDisplays implements MenuRenderer<ServerPlayer,ItemStack> {
 
     private void refresh(ServerPlayer p, Views views, int tick) {
         var settings = shops.presentation;
-        var seen = new HashSet<UUID>();
+        var seen = new HashSet<Object>();
         var level = p.level();
+        for (var extension : shops.extensions()) {
+            for (var marker : extension.markers(p, settings.range())) {
+                var at = marker.block();
+                seen.add(at);
+                var surface = views.cases.computeIfAbsent(at, id -> new PacketSurface(p, null));
+                double y = at.y() + 1.1 + .17 * (marker.lines().size() - 1);
+                int line = 0;
+                for (String text : marker.lines()) {
+                    surface.text("line" + line, new Vec3(at.x()+.5, y - .17 * line, at.z()+.5), FabricText.chat(text),
+                            0xb9162230, line == 0 ? .6 : .45, line == 0 ? .6 : .45);
+                    line++;
+                }
+                surface.finish();
+            }
+        }
         if (settings.enabled() && StallPermissions.has(p, StallPermissions.USE)) {
             var pos = p.blockPosition();
             for (var shop : shops.registry().nearby(level.dimension().identifier().toString(),
@@ -112,12 +138,7 @@ final class FabricDisplays implements MenuRenderer<ServerPlayer,ItemStack> {
                 var surface = views.cases.computeIfAbsent(shop.id(), id -> new PacketSurface(p, null));
                 surface.glass(base.add(-.42,.025,-.42));
                 surface.item("sample", base.add(0,.445,0), frame.item(), frame.small() ? .04 : .59);
-                String label = a.open() ? "&b" + shop.title() : "&7Paused  •  " + shop.title();
-                var indicator = shops.indicator(shop);
-                if (indicator.isPresent()) {
-                    label += "  &6▣ " + indicator.get().label();
-                    surface.item("reader", base.add(.29,.14,-.43), indicator.get().item(),.31);
-                }
+                String label = a.open() ? "§b" + shop.title() : "§7Paused  •  " + shop.title();
                 surface.text("name", base.add(0,.94,0), FabricText.chat(label), 0xb9162230,.66,.66);
                 surface.finish();
             }

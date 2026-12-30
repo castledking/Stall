@@ -15,6 +15,11 @@ public final class StallPlugin extends JavaPlugin
 {
     private PaperShops shops;
     private StallCommands commands;
+
+    public PaperMarket market()
+    {
+        return new PaperMarket(shops);
+    }
     private final Set<String> registeredAliases = new HashSet<>();
 
     @Override
@@ -29,6 +34,10 @@ public final class StallPlugin extends JavaPlugin
         var command = Objects.requireNonNull(getCommand("stall"), "stall command missing from plugin.yml");
         command.setExecutor(commands);
         command.setTabCompleter(commands);
+        var search = new FindItemCommand(shops);
+        var find = Objects.requireNonNull(getCommand("finditem"));
+        find.setExecutor(search);
+        find.setTabCompleter(search);
         registerAliases();
     }
 

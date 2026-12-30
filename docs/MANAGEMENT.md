@@ -1,4 +1,4 @@
-# Stall 1.1 development build
+# Stall 1.1.0
 
 ## Before upgrading
 
@@ -8,7 +8,7 @@ The base installation still needs one platform JAR and, on Fabric, Fabric API. S
 
 ## Rewards and refunds
 
-Use `stall admin give <player-or-uuid> [amount] [event-id]` from a console or promotion integration. Use a UUID for offline grants if the server has never seen that name. The existing per-command cap applies. Each command without an event ID is an independent grant. For automatic promotions supply one stable event ID per occurrence, for example `stall admin give Sam 12 season4.gold.118`. A retry for Sam with the same ID and amount is a no-op. A different amount under that ID is refused. Use 1 to 80 ASCII letters, digits, dots, underscores or hyphens. A recurring reward needs a fresh ID for each occurrence. Deny `stall.token` if self-service tokens should be unavailable.
+Use `/stall give <player> token [amount]` for a manual grant with `stall.admin`. Use `stall admin give <player-or-uuid> [amount] [event-id]` from a console or promotion integration. Use a UUID for offline grants if the server has never seen that name. The existing per-command cap applies. Each command without an event ID is an independent grant. For automatic promotions supply one stable event ID per occurrence, for example `stall admin give Sam 12 season4.gold.118`. A retry for Sam with the same ID and amount is a no-op. A different amount under that ID is refused. Use 1 to 80 ASCII letters, digits, dots, underscores or hyphens. A recurring reward needs a fresh ID for each occurrence. Deny `stall.token` if self-service tokens should be unavailable.
 
 A successful admin command acknowledges durable credit. Only the inserted portion counts as delivered. The server fills matching stacks and then empty storage slots. Full inventories, disconnected players and offline owners retain the difference. Join reminders, partial rewards and a full reclaim tell the player to free space and use `/stall reclaim`. Existing token items keep their marker. The plugin never calls the overflow drop helper for a grant or refund. A player manually dropping their own token and the normal contents of a broken container are separate mechanics.
 
@@ -34,8 +34,8 @@ Copy [display.properties](examples/display.properties) beside `config.yml` in `c
 
 | Runtime | Showcase | Menus |
 | --- | --- | --- |
-| Fabric dedicated | Per-viewer glass, product, name and optional reader packets. No level entities. | Inventory or private `TEXT_DISPLAY` dashboard and buyer screens. |
+| Fabric dedicated | Per-viewer glass, product, name and optional reader packets. No level entities. | Inventory or private `TEXT_DISPLAY` dashboard, buyer, reader and cart screens. |
 | Spigot and conventional Paper | Shared non-persistent glass, item and text while a viewer is near. | Inventory. |
 | Regionized Paper, Folia and Canvas | Existing sign fallback. Entity cases are disabled to avoid off-region entity removal during plugin teardown. | Inventory with ownership checks. |
 
-For `TEXT_DISPLAY`, point at a button and use the swap-hands key (normally **F**) or right-click a block through the screen. Aim at the same offer twice within four seconds to confirm. Move away, sneak again, choose Close, change dimension or wait one minute to dismiss. **Inventory** opens the chest view. Reduce `screen-scale` for narrow windows and low FOV (range 0.55–1.2). Aim uses a fixed plane in world coordinates. Changing FOV does not alter the selected point. A proxy translating to a client that cannot render display entities may hide them without telling the server. Use `INVENTORY` for that audience. Stock, the detailed offer editor, naming and the banking cart retain conventional inventories or commands. No client install or pack is required.
+For `TEXT_DISPLAY`, point at a button and use the swap-hands key (normally **F**) or right-click the button. Select a barter offer twice within four seconds to confirm. Select a money offer once to add it to the cart. Move away, sneak again, choose Close, change dimension or wait one minute to dismiss. **Open as chest** opens the inventory view. Reduce `screen-scale` for narrow windows and low FOV (range 0.55–1.2). Aim uses a fixed plane in world coordinates. Changing FOV does not alter the selected point. A proxy translating to a client that cannot render display entities may hide them without telling the server. Use `INVENTORY` for that audience. Stock and detailed offer editing use inventory menus. [Banking](BANKING.md) adds a sign in the last slot of each money offer for setting its price. No client install or pack is required.

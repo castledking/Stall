@@ -93,12 +93,12 @@ final class MenuItems
     }
 
     /** The status pane of the empty row a new offer is put in. */
-    static ItemStack newOffer(StallConfig config, StallLang lang)
+    static ItemStack newOffer(StallConfig config, StallLang lang, boolean money)
     {
         Material material = material(config.iconStatusNewOffer(), Material.WHITE_STAINED_GLASS_PANE);
         return named(material,
                 BukkitItems.itemLine(lang.text("menu.new-offer.name")),
-                BukkitItems.itemLines(lang.lines("menu.new-offer.lore")));
+                BukkitItems.itemLines(lang.lines(money ? "menu.money.new-offer-lore" : "menu.new-offer.lore")));
     }
 
     /**
@@ -160,6 +160,35 @@ final class MenuItems
         return named(material,
                 BukkitItems.itemLine(available ? lang.text("menu.buy-button.name") : lang.status(status)),
                 available ? BukkitItems.itemLines(lang.lines("menu.buy-button.lore")) : List.of());
+    }
+
+    static ItemStack moneyButton(StallConfig config, StallLang lang, OfferStatus status, String price, String closed)
+    {
+        boolean available = status == OfferStatus.AVAILABLE && closed == null;
+        Material item = material(available ? config.iconBuyAvailable() : config.iconBuyUnavailable(),
+                available ? Material.LIME_DYE : Material.GRAY_DYE);
+        List<String> lore = BukkitItems.itemLines(lang.lines("menu.money.buy-lore", "price", price));
+        if (!available) lore = lore.isEmpty() ? List.of() : List.of(lore.getFirst());
+        String name = available ? lang.text("menu.buy-button.name")
+                : status == OfferStatus.AVAILABLE ? "§e" + closed : lang.status(status);
+        return named(item, BukkitItems.itemLine(name), lore);
+    }
+
+    /** The button that sets an offer's price, or {@code price} null while it has none. */
+    static ItemStack priceButton(StallConfig config, StallLang lang, String price)
+    {
+        return named(material(config.iconPriceButton(), Material.OAK_SIGN),
+                BukkitItems.itemLine(lang.text("menu.money.price-button.name")),
+                BukkitItems.itemLines(price == null ? lang.lines("menu.money.price-button.unset-lore")
+                        : lang.lines("menu.money.price-button.lore", "price", price)));
+    }
+
+    /** The status pane of an offer that still misses its item or its price. */
+    static ItemStack moneyIncomplete(StallConfig config, StallLang lang)
+    {
+        return named(material(config.iconStatusIncomplete(), Material.GRAY_STAINED_GLASS_PANE),
+                BukkitItems.itemLine(lang.text("menu.owner-incomplete.name")),
+                BukkitItems.itemLines(lang.lines("menu.money.incomplete-lore")));
     }
 
     private static Material material(String id, Material fallback)

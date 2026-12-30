@@ -58,7 +58,7 @@ public final class TestMarket implements ModInitializer {
                 }
                 case "select" -> {
                     buyer.getInventory().setItem(0,new ItemStack(Items.EMERALD));
-                    buyer.setXRot((float)(30 - Math.toDegrees(Math.atan(44 * .00355))));
+                    buyer.setXRot((float)(30 - Math.toDegrees(Math.atan(20 * .0046))));
                     check(StallFabric.useScreen(buyer),"buyer screen session");
                     check(count(buyer,Items.DIAMOND)==0 && count(buyer,Items.EMERALD)==1,
                             "first click must not purchase");
@@ -77,7 +77,7 @@ public final class TestMarket implements ModInitializer {
                     var forward = owner.getLookAngle();
                     double yaw = Math.toRadians(owner.getYRot());
                     var right = new net.minecraft.world.phys.Vec3(-Math.cos(yaw),0,-Math.sin(yaw));
-                    var ray = forward.add(right.scale(-98*.00355)).add(right.cross(forward).scale(39*.00355)).normalize();
+                    var ray = forward.add(right.scale(-98*.0046)).add(right.cross(forward).scale(39*.0046)).normalize();
                     owner.setYRot((float) Math.toDegrees(Math.atan2(-ray.x,ray.z)));
                     owner.setXRot((float) -Math.toDegrees(Math.asin(ray.y)));
                     owner.connection.handlePlayerAction(new ServerboundPlayerActionPacket(
@@ -88,15 +88,36 @@ public final class TestMarket implements ModInitializer {
                     owner.setXRot((float)-Math.toDegrees(Math.asin(forward.y)));
                     owner.closeContainer(); buyer.closeContainer();
                 }
+                // Switch to INVENTORY and reload Stall after the projected barter check.
+                case "bank" -> {
+                    market.manage(owner,shop,"bank-type");
+                    check(shop.appearance().type().equals("bank"),"bank type");
+                    world.setBlockAndUpdate(POS.east(),Blocks.OBSERVER.defaultBlockState());
+                    market.extension(shop).orElseThrow().placed(owner,FabricShops.locate(world,POS.east()));
+                }
+                case "link" -> {
+                    // Panel opens are deferred to the end of a tick.
+                    check(owner.containerMenu instanceof PanelMenu,"reader setup panel");
+                    ((PanelMenu) owner.containerMenu).panel().click("link-all",false);
+                    check(market.extension(shop).orElseThrow().owns(FabricShops.locate(world,POS.east())),"linked observer");
+                    owner.closeContainer();
+                }
                 case "cart" -> {
                     check(shop.appearance().type().equals("bank"),"bank type");
-                    market.openBuyerMenu(buyer,shop);
+                    check(market.config().buyCooldownTicks()==0, "fixture requires zero buy cooldown");
+                    market.inventory(buyer,shop,false);
                     var cart=buyer.containerMenu;
-                    check(cart.getClass().getSimpleName().equals("Cart"),"cart");
+                    check(cart instanceof BuyerMenu,"regular buyer menu");
                     for (var input:ContainerInput.values()) if (input!=ContainerInput.PICKUP)
                         cart.clicked(0,0,input,buyer);
                     check(count(buyer,Items.DIAMOND)==0 && cart.getCarried().isEmpty(),"no preview extraction");
-                    for (int slot : new int[]{6,6,15}) cart.clicked(slot,0,ContainerInput.PICKUP,buyer);
+                    for (int slot : new int[]{8,8,17}) cart.clicked(slot,0,ContainerInput.PICKUP,buyer);
+                    buyer.closeContainer();
+                    var bank = market.extension(shop).orElseThrow();
+                    check(bank.useBlock(buyer,FabricShops.locate(world,POS.east()),false),"open linked reader");
+                }
+                case "summary" -> {
+                    check(buyer.containerMenu instanceof PanelMenu,"cart panel");
                 }
                 case "invalid-card", "full", "sold-out", "changed-price", "insufficient" -> {
                     var cart=buyer.containerMenu;
@@ -106,28 +127,36 @@ public final class TestMarket implements ModInitializer {
                     var stock=barrel.getItem(0).copy();
                     if (action.equals("invalid-card")) inv.setItem(0,new ItemStack(Items.PAPER));
                     if (action.equals("full")) for(int i=1;i<36;i++) inv.setItem(i,new ItemStack(Items.STONE,64));
-                    if (action.equals("sold-out")) barrel.setItem(0,ItemStack.EMPTY);
+                    if (action.equals("sold-out")) { barrel.setItem(0,ItemStack.EMPTY); barrel.setItem(1,ItemStack.EMPTY); }
                     if (action.equals("insufficient")) setBalance(buyer,"0.00");
                     var before=balance(buyer);
-                    cart.clicked(53,0,ContainerInput.PICKUP,buyer);
+                    check(cart instanceof PanelMenu, "cart panel");
+                    ((PanelMenu) cart).panel().click("pay",false);
                     check(count(buyer,Items.DIAMOND)==0 && count(buyer,Items.GOLD_INGOT)==0,"unearned goods");
                     check(balance(buyer).compareTo(before)==0 && balance(owner).signum()==0,"incorrect payment");
-                    check(barrel.getItem(1).getCount()==15,"stock changed on refusal");
+                    check(barrel.getItem(1).getCount()==(action.equals("sold-out")?0:15),"stock changed on refusal");
+                    if (action.equals("sold-out")) barrel.setItem(1,new ItemStack(Items.GOLD_INGOT,15));
                     if (!action.equals("sold-out")) check(barrel.getItem(0).getCount()==20,"first stock changed on refusal");
                     for(int i=0;i<36;i++) inv.setItem(i,old.get(i));
                     if (action.equals("insufficient")) setBalance(buyer,"100.00");
                     barrel.setItem(0,stock);
+                    ((PanelMenu) cart).panel().click("clear",false);
+                    buyer.closeContainer();
                 }
                 case "reader" -> {
-                    var cart=buyer.containerMenu;
-                    cart.clicked(35,0,ContainerInput.PICKUP,buyer);
-                    check(count(buyer,Items.DIAMOND)==0,"no delivery until card tap");
-                    check(market.reader(buyer,shop),"reader accepts prepared checkout");
-                    check(!market.reader(buyer,shop),"reader cannot pay twice");
+                    buyer.closeContainer();
+                    var bank = market.extension(shop).orElseThrow();
+                    var reader = FabricShops.locate(world,POS.east());
+                    check(count(buyer,Items.DIAMOND)==0,"no delivery until reader tap");
+                    check(bank.useBlock(buyer,reader,true),"reader accepts sneak checkout");
+                    var paid = balance(buyer);
+                    check(paid.compareTo(new BigDecimal("91.25")) == 0,"quick checkout amount");
+                    bank.useBlock(buyer,reader,true);
+                    check(paid.compareTo(balance(buyer))==0,"reader cannot pay twice");
                 }
                 case "pay" -> {
                     var cart=buyer.containerMenu;
-                    for (int i=0;i<2;i++) cart.clicked(53,0,ContainerInput.PICKUP,buyer);
+                    for (int i=0;i<2;i++) cart.clicked(26,0,ContainerInput.PICKUP,buyer);
                 }
                 case "verified" -> {
                     check(count(buyer,Items.DIAMOND)==4 && count(buyer,Items.GOLD_INGOT)==3,"one delivery");

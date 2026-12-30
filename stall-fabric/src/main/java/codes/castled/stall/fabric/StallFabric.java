@@ -13,6 +13,7 @@ import net.fabricmc.fabric.api.event.player.UseItemCallback;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerLevel;
+import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.Container;
 import net.minecraft.world.Containers;
@@ -45,8 +46,19 @@ public final class StallFabric implements ModInitializer
      */
     private static final Identifier CREATE_PHASE = Identifier.fromNamespaceAndPath(MOD_ID, "create");
 
+    public static boolean screenTarget(ServerPlayer p, int id) { return shops.displays.target(p, id); }
     public static boolean useScreen(ServerPlayer p) { return shops.displays.interact(p); }
+    public static void blockPlaced(ServerPlayer player, BlockPos pos, ItemStack stack) {
+        shops.placed(player, pos, stack);
+    }
     public static StallMarket market() { return shops; }
+
+    /** Whether {@code text} answers a sign Stall opened for {@code player}, which then must not reach the world. */
+    public static boolean signAnswered(ServerPlayer player,
+            net.minecraft.network.protocol.game.ServerboundSignUpdatePacket packet, String text)
+    {
+        return shops.answered(player, packet, text);
+    }
 
     private static final FabricShops shops = new FabricShops(LOGGER);
 
@@ -84,6 +96,14 @@ public final class StallFabric implements ModInitializer
             {
                 return InteractionResult.SUCCESS;
             }
+            if (hand == InteractionHand.MAIN_HAND && !shops.extensions().isEmpty())
+            {
+                var block = FabricShops.locate(level, hit.getBlockPos());
+                for (var extension : shops.extensions())
+                {
+                    if (extension.useBlock(serverPlayer, block, player.isSecondaryUseActive())) return InteractionResult.SUCCESS;
+                }
+            }
             Optional<Shop<ItemStack>> shop = shops.shopAt(level, hit.getBlockPos());
             shop.ifPresent(found -> shops.reconcile(level, found));
             if (shop.isEmpty() || !shops.registry().isCurrent(shop.get())
@@ -92,7 +112,7 @@ public final class StallFabric implements ModInitializer
                 return InteractionResult.PASS;
             }
             if (shops.locked(shop.get())) {
-                FabricText.send(serverPlayer, "&eCheckout unavailable. This shop is locked until its provider recovers.");
+                FabricText.send(serverPlayer, shops.lang().chat("shops.locked"));
                 return InteractionResult.FAIL;
             }
             boolean previewing = shops.isPreviewing(player.getUUID());
@@ -112,8 +132,6 @@ public final class StallFabric implements ModInitializer
                 FabricText.send(serverPlayer, shops.lang().chat("shops.paused"));
                 return InteractionResult.SUCCESS;
             }
-            if (hand == InteractionHand.MAIN_HAND && !owner && shops.reader(serverPlayer,shop.get()))
-                return InteractionResult.SUCCESS;
             if (manager && sneaking && emptyHanded)
             {
                 shops.openOwnerMenu(serverPlayer, shop.get());
@@ -151,6 +169,13 @@ public final class StallFabric implements ModInitializer
                 return InteractionResult.PASS;
             }
             BlockState state = level.getBlockState(hit.getBlockPos());
+            for (var extension : shops.extensions())
+            {
+                if (extension.claimBlock(serverPlayer, FabricShops.locate(level, hit.getBlockPos()), player.isSecondaryUseActive()))
+                {
+                    return InteractionResult.SUCCESS;
+                }
+            }
             if (!FabricContainers.isSupported(state))
             {
                 if (FabricTokens.isToken(player.getItemInHand(hand)))
@@ -180,7 +205,7 @@ public final class StallFabric implements ModInitializer
                     return InteractionResult.SUCCESS;
                 }
                 // The owner restocking: a large barrel opens as one 54-slot view instead of the barrel's own 27.
-                if (owner && active && shop.appearance().type().equals("trade") && !player.isSecondaryUseActive() && shops.grantLargeStock(serverPlayer, shop, state)
+                if (owner && active && shop.trades() && !player.isSecondaryUseActive() && shops.grantLargeStock(serverPlayer, shop, state)
                         && shops.openStock(serverPlayer, shop))
                 {
                     return InteractionResult.SUCCESS;
@@ -216,6 +241,14 @@ public final class StallFabric implements ModInitializer
 
         PlayerBlockBreakEvents.BEFORE.register((level, player, pos, state, blockEntity) ->
         {
+            if (player instanceof ServerPlayer breaker && !shops.extensions().isEmpty())
+            {
+                var block = FabricShops.locate(level, pos);
+                for (var extension : shops.extensions())
+                {
+                    if (!extension.mayBreak(breaker, block)) return false;
+                }
+            }
             Optional<Shop<ItemStack>> shop = shops.shopAt(level, pos);
             if (shop.isEmpty())
             {
@@ -249,6 +282,7 @@ public final class StallFabric implements ModInitializer
             if (player instanceof ServerPlayer serverPlayer)
             {
                 shops.unlinkSign(level, pos);
+                for (var extension : shops.extensions()) extension.broken(serverPlayer, FabricShops.locate(level, pos));
                 shops.shopOfBroken(level, pos, state).ifPresent(found ->
                 {
                     shops.dropExtraStock(serverPlayer.level().getServer(), level, found, pos, state, blockEntity);
@@ -266,6 +300,7 @@ public final class StallFabric implements ModInitializer
             if (server.getTickCount() % shops.config().menuRefreshTicks() == 0)
             {
                 shops.refreshOpenMenus();
+                shops.refreshPanels(server);
             }
         });
 
@@ -282,7 +317,10 @@ public final class StallFabric implements ModInitializer
         ServerPlayConnectionEvents.DISCONNECT.register((handler, server) -> shops.forget(handler.player.getUUID()));
 
         CommandRegistrationCallback.EVENT.register((dispatcher, context, selection) ->
-                StallCommands.register(dispatcher, shops));
+        {
+            StallCommands.register(dispatcher, shops);
+            FindItemCommand.register(dispatcher, shops);
+        });
 
         LOGGER.info("Stall loaded.");
     }

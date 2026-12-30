@@ -95,12 +95,12 @@ final class MenuItems
     }
 
     /** The status pane of the empty row a new offer is put in. */
-    static ItemStack newOffer(StallConfig config, StallLang lang)
+    static ItemStack newOffer(StallConfig config, StallLang lang, boolean money)
     {
         Item item = item(config.iconStatusNewOffer(), "white_stained_glass_pane");
         return named(item,
                 FabricText.itemLine(lang.text("menu.new-offer.name")),
-                FabricText.itemLines(lang.lines("menu.new-offer.lore")));
+                FabricText.itemLines(lang.lines(money ? "menu.money.new-offer-lore" : "menu.new-offer.lore")));
     }
 
     /**
@@ -183,6 +183,49 @@ final class MenuItems
         return named(item,
                 FabricText.itemLine(available ? lang.text("menu.buy-button.name") : lang.status(status)),
                 available ? FabricText.itemLines(lang.lines("menu.buy-button.lore")) : List.of());
+    }
+
+    /** The buy button of an offer sold for money: the dye buyers know, with the price in its lore. */
+    static ItemStack moneyButton(StallConfig config, StallLang lang, OfferStatus status, String price, String closed)
+    {
+        boolean available = status == OfferStatus.AVAILABLE && closed == null;
+        Item item = item(available ? config.iconBuyAvailable() : config.iconBuyUnavailable(),
+                available ? "lime_dye" : "gray_dye");
+        List<Component> lore = FabricText.itemLines(lang.lines("menu.money.buy-lore", "price", price));
+        if (!available) lore = lore.isEmpty() ? List.of() : List.of(lore.getFirst());
+        String name = available ? lang.text("menu.buy-button.name")
+                : status == OfferStatus.AVAILABLE ? "§e" + closed : lang.status(status);
+        return named(item, FabricText.itemLine(name), lore);
+    }
+
+    /** The button that sets an offer's price, or {@code price} null while it has none. */
+    static ItemStack priceButton(StallConfig config, StallLang lang, String price)
+    {
+        return named(item(config.iconPriceButton(), "oak_sign"),
+                FabricText.itemLine(lang.text("menu.money.price-button.name")),
+                FabricText.itemLines(price == null ? lang.lines("menu.money.price-button.unset-lore")
+                        : lang.lines("menu.money.price-button.lore", "price", price)));
+    }
+
+    /** The status pane of an offer that still misses its item or its price. */
+    static ItemStack moneyIncomplete(StallConfig config, StallLang lang)
+    {
+        return named(item(config.iconStatusIncomplete(), "gray_stained_glass_pane"),
+                FabricText.itemLine(lang.text("menu.owner-incomplete.name")),
+                FabricText.itemLines(lang.lines("menu.money.incomplete-lore")));
+    }
+
+    /** A button or other icon with {@code §}-coded text. */
+    static ItemStack icon(String itemId, String name, List<String> lore, boolean glint)
+    {
+        ItemStack stack = named(item(itemId, "paper"), FabricText.itemLine(name), FabricText.itemLines(lore));
+        if (glint) stack.set(DataComponents.ENCHANTMENT_GLINT_OVERRIDE, true);
+        return stack;
+    }
+
+    static ItemStack vanilla(String itemId)
+    {
+        return new ItemStack(item(itemId, "paper"));
     }
 
     static ItemStack named(Item item, Component name, List<Component> lore)

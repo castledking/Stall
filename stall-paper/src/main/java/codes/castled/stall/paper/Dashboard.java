@@ -48,7 +48,7 @@ final class Dashboard extends StallMenu {
             }
         }
         for (var c : controls) inventory.setItem(c.slot(), MenuItems.named(Material.valueOf(c.icon().toUpperCase(java.util.Locale.ROOT)),
-                BukkitItems.itemLine("&b&l" + c.title()), BukkitItems.itemLines(List.of("&7" + c.hint()))));
+                BukkitItems.itemLine("§b§l" + c.title()), BukkitItems.itemLines(List.of("§7" + c.hint()))));
     }
 
     @Override void handleClick(InventoryClickEvent event) {

@@ -1,6 +1,7 @@
 package codes.castled.stall.fabric;
 
 import codes.castled.stall.config.StallLang;
+import codes.castled.stall.menu.MarketExtension;
 import codes.castled.stall.menu.ShopMenuLayout;
 import codes.castled.stall.menu.ShopMenuLayout.Role;
 import codes.castled.stall.offer.Offer;
@@ -25,6 +26,9 @@ import java.util.UUID;
 /**
  * The buyer menu: one row per complete offer. Every click, in either half of the screen, is ignored
  * except a left or right click on a buy button, so the buyer's cursor stays empty and nothing moves.
+ *
+ * <p>A shop that sells for money looks the same without the items to pay with: the price is in the lore of
+ * the buy button, which puts the offer in the buyer's cart.
  */
 final class BuyerMenu extends StallMenu
 {
@@ -33,14 +37,14 @@ final class BuyerMenu extends StallMenu
 
     BuyerMenu(int containerId, ServerPlayer viewer, Shop<ItemStack> shop, ItemStack carried, FabricShops shops)
     {
-        super(containerId, viewer, shop, ShopMenuLayout.buyerRows(shop.completeOffers().size()), carried, shops);
+        super(containerId, viewer, shop, ShopMenuLayout.buyerRows(shops.selling(shop).size()), carried, shops);
         render();
     }
 
     @Override
     int wantedRows()
     {
-        return ShopMenuLayout.buyerRows(shop.completeOffers().size());
+        return ShopMenuLayout.buyerRows(shops.selling(shop).size());
     }
 
     @Override
@@ -75,13 +79,16 @@ final class BuyerMenu extends StallMenu
         SlotInventory<ItemStack> buyer = FabricShops.buyerSlots(viewer);
         SlotInventory<ItemStack> stock = stockContainer.map(FabricShops::stockSlots).orElse(null);
 
-        List<Offer<ItemStack>> offers = shop.completeOffers();
+        List<Offer<ItemStack>> offers = shops.selling(shop);
+        MarketExtension<ServerPlayer, ItemStack> money = shops.extension(shop).orElse(null);
+        String closed = money == null ? null : money.closed(shop).orElse(null);
         for (int row = 0; row < Math.min(offers.size(), rows); row++)
         {
             Offer<ItemStack> offer = offers.get(row);
             rowOffers.add(offer.id());
             for (boolean cost : new boolean[]{true, false})
             {
+                if (cost && money != null) continue;
                 List<OfferItem<ItemStack>> items = offer.side(cost).items();
                 for (int i = 0; i < items.size(); i++)
                 {
@@ -89,8 +96,10 @@ final class BuyerMenu extends StallMenu
                             MenuItems.offerItem(lang, items.get(i), cost));
                 }
             }
-            OfferStatus status = stock == null ? OfferStatus.UNAVAILABLE : planner.status(offer, buyer, stock);
             int inStock = stock == null ? 0 : planner.timesInStock(offer, stock);
+            OfferStatus status = stock == null ? OfferStatus.UNAVAILABLE
+                    : money == null ? planner.status(offer, buyer, stock)
+                    : inStock > 0 ? OfferStatus.AVAILABLE : OfferStatus.OUT_OF_STOCK;
             List<ItemAmount<ItemStack>> missing = switch (status)
             {
                 case OUT_OF_STOCK -> planner.missingStock(offer, stock);
@@ -98,7 +107,8 @@ final class BuyerMenu extends StallMenu
                 default -> List.of();
             };
             display.setItem(ShopMenuLayout.statusSlot(row), MenuItems.status(shops.config(), lang, status, inStock, missing));
-            display.setItem(ShopMenuLayout.buySlot(row), MenuItems.buyButton(shops.config(), lang, status));
+            display.setItem(ShopMenuLayout.buySlot(row), money == null ? MenuItems.buyButton(shops.config(), lang, status)
+                    : MenuItems.moneyButton(shops.config(), lang, status, money.price(offer).orElse(""), closed));
         }
     }
 }

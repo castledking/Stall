@@ -1,6 +1,7 @@
 package codes.castled.stall.fabric;
 
 import codes.castled.stall.config.StallLang;
+import codes.castled.stall.menu.MarketExtension;
 import codes.castled.stall.menu.MenuClick;
 import codes.castled.stall.menu.RemoveConfirmation;
 import codes.castled.stall.menu.ShopMenuLayout;
@@ -26,6 +27,9 @@ import java.util.List;
  * <p>The item slots follow {@link codes.castled.stall.menu.OfferEditor}: clicking with an item puts a
  * copy in and the cursor keeps the item. The owner's own inventory below works as usual, so items can
  * be picked up to put them in an offer.
+ *
+ * <p>In a shop that sells for money there is nothing for buyers to pay with. Its last column holds a sign
+ * that sets the offer's price instead.
  */
 final class OwnerMenu extends StallMenu
 {
@@ -78,6 +82,7 @@ final class OwnerMenu extends StallMenu
             {
                 removal.reset();
                 boolean cost = role.role() == ShopMenuLayout.Role.COST;
+                if (cost && !shop.trades()) return;
                 if (shops.editor().click(shop, role.row(), cost, role.index(), click, getCarried(),
                         shops.maxOffers(shop.owner(), viewer)))
                 {
@@ -86,6 +91,15 @@ final class OwnerMenu extends StallMenu
                 else
                 {
                     render();
+                }
+            }
+            case BUY ->
+            {
+                removal.reset();
+                render();
+                if (click != MenuClick.OTHER && role.row() < shop.offers().size())
+                {
+                    shops.editPrice(this, shop.offers().get(role.row()).id());
                 }
             }
             default ->
@@ -122,6 +136,7 @@ final class OwnerMenu extends StallMenu
         StallLang lang = shops.lang();
         TradePlanner<ItemStack> planner = shops.planner();
         SlotInventory<ItemStack> stock = shops.stock(viewer.level(), shop).map(FabricShops::stockSlots).orElse(null);
+        MarketExtension<ServerPlayer, ItemStack> money = shops.extension(shop).orElse(null);
         long tick = tick();
 
         List<Offer<ItemStack>> offers = shop.offers();
@@ -132,17 +147,22 @@ final class OwnerMenu extends StallMenu
                 Offer<ItemStack> offer = offers.get(row);
                 display.setItem(ShopMenuLayout.removeSlot(row),
                         MenuItems.removeButton(shops.config(), lang, removal.isArmed(offer.id(), tick)));
-                drawItems(lang, row, offer.costs(), true);
+                if (money == null) drawItems(lang, row, offer.costs(), true);
                 drawItems(lang, row, offer.rewards(), false);
-                int inStock = stock == null || !offer.isComplete() ? 0 : planner.timesInStock(offer, stock);
-                display.setItem(ShopMenuLayout.statusSlot(row), MenuItems.ownerStatus(shops.config(), lang, offer.isComplete(),
-                        inStock, stock == null ? List.of() : planner.missingStock(offer, stock)));
+                String price = money == null ? null : money.price(offer).orElse(null);
+                boolean complete = money == null ? offer.isComplete() : price != null && !offer.rewards().isEmpty();
+                int inStock = stock == null || !complete ? 0 : planner.timesInStock(offer, stock);
+                display.setItem(ShopMenuLayout.statusSlot(row), money != null && !complete
+                        ? MenuItems.moneyIncomplete(shops.config(), lang)
+                        : MenuItems.ownerStatus(shops.config(), lang, complete, inStock,
+                                stock == null ? List.of() : planner.missingStock(offer, stock)));
+                if (money != null) display.setItem(ShopMenuLayout.buySlot(row), MenuItems.priceButton(shops.config(), lang, price));
             }
             else if (row == offers.size() && offers.size() < shops.maxOffers(shop.owner(), viewer))
             {
-                drawItems(lang, row, OfferSlots.empty(true), true);
+                if (money == null) drawItems(lang, row, OfferSlots.empty(true), true);
                 drawItems(lang, row, OfferSlots.empty(false), false);
-                display.setItem(ShopMenuLayout.statusSlot(row), MenuItems.newOffer(shops.config(), lang));
+                display.setItem(ShopMenuLayout.statusSlot(row), MenuItems.newOffer(shops.config(), lang, money != null));
             }
         }
     }

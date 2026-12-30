@@ -22,6 +22,8 @@ final class StallPermissions
     static final String CREATE_SIGN = "create.sign";
     static final String TOKEN = "token";
     static final String ADMIN = "admin";
+    static final String FIND = "finditem";
+    static final String FIND_TELEPORT = "finditem.teleport";
     /** Barrel shops hold 54 slots of stock. A perk to hand out, so nobody has it by default. */
     static final String LARGE_BARREL = "barrel.large";
     /** Shulker box shops hold 54 slots of stock. A perk to hand out, so nobody has it by default. */
@@ -33,6 +35,8 @@ final class StallPermissions
             Identifier.fromNamespaceAndPath(StallFabric.MOD_ID, ADMIN), PermissionLevel.GAMEMASTERS);
     static final Predicate<CommandSourceStack> TOKEN_COMMAND = PermissionPredicates.require(
             Identifier.fromNamespaceAndPath(StallFabric.MOD_ID, TOKEN), true);
+    static final Predicate<CommandSourceStack> FIND_COMMAND = PermissionPredicates.require(
+            Identifier.fromNamespaceAndPath(StallFabric.MOD_ID, FIND), true);
 
     private StallPermissions()
     {
@@ -46,8 +50,8 @@ final class StallPermissions
         Identifier node = Identifier.fromNamespaceAndPath(StallFabric.MOD_ID, path);
         return switch (path)
         {
-            case USE, CREATE, TOKEN, "display" -> subject.checkPermission(node, true);
-            case ADMIN, CREATE_SIGN, ShopLimits.UNLIMITED_PERMISSION -> subject.checkPermission(node, PermissionLevel.GAMEMASTERS);
+            case USE, CREATE, TOKEN, FIND, "display" -> subject.checkPermission(node, true);
+            case ADMIN, CREATE_SIGN, FIND_TELEPORT, ShopLimits.UNLIMITED_PERMISSION -> subject.checkPermission(node, PermissionLevel.GAMEMASTERS);
             default -> subject.checkPermission(node, false);
         };
     }

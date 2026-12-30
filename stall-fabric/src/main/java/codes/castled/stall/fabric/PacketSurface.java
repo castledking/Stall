@@ -5,7 +5,9 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.network.protocol.game.*;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Display;
+import net.minecraft.world.entity.Interaction;
 import net.minecraft.world.entity.EntityTypes;
+import net.minecraft.world.item.ItemDisplayContext;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
@@ -35,6 +37,7 @@ final class PacketSurface {
                 WIDTH = setter(Display.TextDisplay.class, "setLineWidth", int.class),
                 BG = setter(Display.TextDisplay.class, "setBackgroundColor", int.class),
                 ITEM = setter(Display.ItemDisplay.class, "setItemStack", ItemStack.class),
+                CONTEXT = setter(Display.ItemDisplay.class, "setItemTransform", ItemDisplayContext.class),
                 BLOCK = setter(Display.BlockDisplay.class, "setBlockState", BlockState.class);
     }
     private static void set(Method method, Display obj, Object value) {
@@ -51,6 +54,27 @@ final class PacketSurface {
         this.player = player;
         this.rotation = rotation;
     }
+    // Empty-hand use in open air sends no packet. These invisible, viewer-only boxes let the vanilla
+    // client target the projection. The actual button is always resolved from the server-side eye ray.
+    private final Set<Integer> targets = new HashSet<>();
+    private static final class Hitbox {
+        static final Method WIDTH = Access.setter(Interaction.class, "setWidth", float.class);
+        static final Method HEIGHT = Access.setter(Interaction.class, "setHeight", float.class);
+    }
+    void target(Vec3 center, float width, float height) {
+        var entity = new Interaction(EntityTypes.INTERACTION, player.level());
+        try {
+            Hitbox.WIDTH.invoke(entity, width);
+            Hitbox.HEIGHT.invoke(entity, height);
+        } catch (ReflectiveOperationException error) { throw new IllegalStateException(error); }
+        targets.add(entity.getId());
+        player.connection.send(new ClientboundAddEntityPacket(entity.getId(), entity.getUUID(),
+                center.x, center.y - height / 2, center.z, 0, 0, entity.getType(), 0, Vec3.ZERO, 0));
+        var dirty = entity.getEntityData().packDirty();
+        if (dirty != null) player.connection.send(new ClientboundSetEntityDataPacket(entity.getId(), dirty));
+    }
+    boolean targeted(int id) { return targets.contains(id); }
+
     void text(String key, Vec3 pos, Component text, int color, double size, double height) {
         draw(key, Kind.TEXT, pos, text, color, (float) size, (float) height);
     }
@@ -82,12 +106,14 @@ final class PacketSurface {
             if (kind == Kind.TEXT) set(Access.WIDTH, d, 1024);
             if (rotation == null && kind != Kind.GLASS)
                 set(Access.BILLBOARD, d, Display.BillboardConstraints.CENTER);
+            // On a screen, items look as they do in an inventory.
+            if (rotation != null && kind == Kind.ITEM) set(Access.CONTEXT, d, ItemDisplayContext.GUI);
         }
         if (changed) set(switch (kind) {case TEXT -> Access.TEXT; case ITEM -> Access.ITEM; case GLASS -> Access.BLOCK;}, d, value);
         if (kind == Kind.TEXT && (old == null || old.color != color)) set(Access.BG, d, color);
         if (old == null || old.scale != size || old.height != height) {
             set(Access.TRANSFORM, d, new Transformation(new Vector3f(),
-                    rotation == null ? new Quaternionf() : new Quaternionf(rotation), new Vector3f(size,height,size), new Quaternionf()));
+                    turned(kind), new Vector3f(size, height, rotation != null && kind == Kind.ITEM ? size * .02F : size), new Quaternionf()));
             set(Access.DELAY, d, 0);
         }
         parts.put(key, new Part(d, pos, value instanceof ItemStack stack ? stack.copy() : value, color, size, height));
@@ -96,6 +122,12 @@ final class PacketSurface {
         var dirty = d.getEntityData().packDirty();
         if (dirty != null && !dirty.isEmpty()) player.connection.send(new ClientboundSetEntityDataPacket(d.getId(), dirty));
     }
+    /** Item displays face the other way from text displays. */
+    private Quaternionf turned(Kind kind) {
+        if (rotation == null) return new Quaternionf();
+        var turned = new Quaternionf(rotation);
+        return kind == Kind.ITEM ? turned.rotateY((float) Math.PI) : turned;
+    }
     void finish() {
         int[] removed = parts.entrySet().stream().filter(e -> !keep.contains(e.getKey()))
                 .mapToInt(e -> e.getValue().display.getId()).toArray();
@@ -103,5 +135,12 @@ final class PacketSurface {
         parts.keySet().retainAll(keep);
         keep.clear();
     }
-    void close() { keep.clear(); finish(); }
+    void close() {
+        if (!targets.isEmpty()) {
+            player.connection.send(new ClientboundRemoveEntitiesPacket(targets.stream().mapToInt(Integer::intValue).toArray()));
+            targets.clear();
+        }
+        keep.clear();
+        finish();
+    }
 }

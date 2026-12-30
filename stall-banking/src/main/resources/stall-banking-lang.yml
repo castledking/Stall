@@ -1,0 +1,180 @@
+# Stall-Banking messages and menu text.
+#
+# Use `&` for colors and formatting, or `&#RRGGBB` for hex colors.
+# Set any chat message to `""` to silence it. Any chat message can also be a list, for several lines.
+#
+# Missing keys are filled in on startup or `/bank reload`, and your own text is kept.
+# Keep config-version as it is: it is used to update this file cleanly when new versions come out.
+config-version: 2
+
+# Optional prefix put in front of every chat message.
+prefix: ""
+
+# --- Buying ----------------------------------------------------------------------------------------
+cart:
+  added: "&aAdded to your cart! &7Use &e/cart &7to finish checkout."
+  own-shop: "&cThat's your own shop."
+  changed: "&eThis shop just changed. Check its offers again."
+  no-price: "&cThat offer has no price yet."
+  out-of-stock: "&cThis shop is out of stock for that offer."
+  no-more-stock: "&cThere are only {count} of these in stock, and they're all in your cart."
+  too-many: "&cYou can't put more of these in your cart."
+  full: "&cYour cart is full. Pay for it or take something out first."
+  empty: "&7Your cart is empty."
+  cleared: "&7Your cart is empty again."
+  gone: "&eSomething in your cart is no longer for sale, so it was taken out."
+
+pay:
+  done: "&aPaid {total}. &7Enjoy!"
+  left: "&eStill in your cart: {reason}"
+  price-changed: "&eA price changed. Your cart now costs {total}. Pay again to accept it."
+  not-enough: "&cYou need {total}, but you have {balance}."
+  declined: "&cYou don't have enough money."
+  too-much: "&cOne payment can be {max} at most. Take something out first."
+  no-stock: "&cThis shop just ran out of stock."
+  no-space: "&cYour inventory doesn't have room for this. Make some space and pay again."
+  busy: "&eAn earlier payment is still being settled. Try again in a moment."
+  no-card: "&cYou don't have your bank card with you. &7Use &e/bank card &7to replace it."
+  pending: "&eYour payment is being checked. If your items don't arrive, use /bank reclaim."
+  sold: "&a{buyer} paid you {total}."
+  waiting: "&eA purchase is waiting for you. Make some space and use /bank reclaim."
+  collected: "&aYou have everything you paid for."
+  unavailable: "&eMoney payments aren't available right now."
+
+# Why something in a cart can't be paid for right now.
+problem:
+  paused: "The shop is paused"
+  no-reader: "This shop has no card reader yet"
+  too-far: "Go to {shop}'s card reader to pay"
+  too-far-shop: "Go to {shop} to pay"
+  stock: "Only {count} left"
+  locked: "An earlier payment is still being settled"
+  price: "Now {price} each, it was {old}"
+
+# --- Prices ----------------------------------------------------------------------------------------
+price:
+  # The sign an owner types a price on. The first line is where they type.
+  sign:
+    - ""
+    - "^^^^^^^^^^^^"
+    - "Type the price"
+    - "{current}"
+  sign-current: "Now {price}"
+  sign-example: "For example 2.50"
+  set: "&aThis offer now costs {price}."
+  cleared: "&7This offer has no price now, so buyers can't see it."
+  invalid: "&cThat isn't a price. Type an amount such as 2.50, up to {max}."
+  usage: "&cLook at your stall and use /bank price <offer number> <amount>."
+
+# --- Shops that sell for money ---------------------------------------------------------------------
+shop:
+  type-money: "Sells for money"
+  type-items: "Trades items"
+  type-money-hint: "Click to trade items instead"
+  type-items-hint: "Click to sell for money instead"
+  reader-linked: "Card reader linked"
+  reader-missing: "No card reader yet"
+  reader-linked-hint: "Click to change its stalls"
+  reader-missing-hint: "Buyers can't pay without one"
+  money-on: "&aThis stall sells for money now. &7Click the sign next to an offer to set its price."
+  money-on-reader: "&7Then place a card reader ({reader}) within {radius} blocks and right-click it, so buyers can pay."
+  money-off: "&aThis stall trades items again."
+  not-supported: "&cOnly an ordinary barrel stall of your own can sell for money."
+
+# --- Card readers ----------------------------------------------------------------------------------
+reader:
+  title: "Card reader"
+  summary: "&7{linked} of {max} stalls linked · {radius} blocks"
+  upgraded: "&aReader upgraded with {name}. &7Range {radius}, up to {max} stalls."
+  empty: "&7None of your stalls within {radius} blocks sell for money"
+  linked: "&aLinked"
+  unlinked: "&7Not linked"
+  elsewhere: "&eOther reader"
+  lore-place: "&7Distance: {distance}"
+  lore-link: "&eClick to link it"
+  lore-unlink: "&eClick to unlink it"
+  lore-move: "&eClick to move it to this reader"
+  link-all: "&aLink all"
+  link-all-lore: "&7Link every stall that fits"
+  unlink-all: "&cUnlink all"
+  unlink-all-lore: "&7Turn this back into an ordinary block"
+  open-cart: "&eYour cart"
+  open-cart-lore: "&7See and pay for what you picked"
+  linked-one: "&a{shop} now uses this card reader."
+  full: "&cOne card reader can serve {max} stalls at most."
+  how: "&7Place a card reader ({reader}) within {radius} blocks of this stall, then right-click it to link the stall."
+  removed: "&eCard reader removed. {count} stall(s) can't take payments until you link another."
+  belongs-to: "&cThis card reader isn't yours."
+  # Floating text above a reader, for its owner, for someone with an empty cart, and with a full one.
+  label: "&b&lCard reader"
+  label-owner: "&7Click for sales and settings"
+  label-empty: "&7Click for your history"
+  label-cart: "&eYour cart: {total}"
+  label-quick: "&7Click to see it, sneak + click to pay"
+
+# --- The cart menu ---------------------------------------------------------------------------------
+cart-menu:
+  title: "Your cart"
+  summary: "&7Total &6{total}"
+  empty: "&7Your cart is empty"
+  lore:
+    - "&7From {shop}"
+    - "&7{quantity} × {price} = &6{total}"
+  lore-remove-all: "&eShift-click to take them all out"
+  lore-remove: "&eClick to take one out"
+  pay: "&aPay {total}"
+  pay-lore: "&7From your balance of {balance}"
+  pay-lore-plain: "&7From your balance"
+  pay-blocked: "&7Can't pay here"
+  clear: "&cEmpty the cart"
+  clear-lore: "&7Take everything out"
+
+# --- Bank cards ------------------------------------------------------------------------------------
+card:
+  name: "&bBank card"
+  lore:
+    - "&7{player}"
+    - "&7Keep it with you to pay at card readers."
+  given: "&aHere's your bank card. &7Keep it with you to pay."
+  replaced: "&aHere's your new bank card. &7Your old one no longer works."
+  no-space: "&cFree one inventory slot for your bank card first."
+  revoked: "&aYour bank card no longer works. Use /bank card for a new one."
+
+# --- Commands --------------------------------------------------------------------------------------
+history:
+  title: "Transaction history"
+  sales: "Reader sales"
+  summary: "&7{count} transactions   ·   Page {page} of {pages}"
+  empty: "&7No transactions yet"
+  removed: "Former shop"
+  unknown: "Location unavailable"
+  time: "&7{when} ago"
+  pending: "&eDelivery pending"
+  next: "&bNext"
+  previous: "&bPrevious"
+  setup: "&eManage stalls"
+
+upgrade:
+  name: "&b{name} reader upgrade"
+  lore:
+    - "&7Range &f{radius} blocks &8· &7Stalls &f{max}"
+    - "&7Place above or beside a reader."
+
+command:
+  give-usage: "&eUse /bank give <card or upgrade> [1-64]"
+  given: "&aReceived {amount} × {name}."
+  give-full: "&eFree enough inventory space first."
+  no-permission: "&cYou don't have permission to do that."
+  look: "&cLook at a stall first."
+  reloaded: "&aReloaded Stall-Banking."
+  reload-failed: "&cStall-Banking couldn't be reloaded. See the server log."
+  storage: "&cThat couldn't be saved. Please tell an administrator."
+  help:
+    - "&6Stall-Banking"
+    - "&7/cart - see and pay for your cart"
+    - "&7/bank card - replace your bank card"
+    - "&7/bank revoke - stop your bank card from working"
+    - "&7/bank history - your last payments"
+    - "&7/bank reclaim - collect items you paid for"
+    - "&7/bank price <offer> <amount> - price an offer of the stall you look at"
+    - "&7/bank reader - manage the reader you look at"

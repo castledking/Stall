@@ -79,10 +79,19 @@ final class OwnerMenu extends StallMenu
         switch (role.role())
         {
             case REMOVE -> clickedRemove(role.row(), click);
+            case BUY ->
+            {
+                removal.reset();
+                if (!shop.trades() && (click == MenuClick.LEFT || click == MenuClick.RIGHT) && role.row() < shop.offers().size())
+                {
+                    shops.editPrice(this, shop.offers().get(role.row()).id());
+                }
+            }
             case COST, REWARD ->
             {
                 removal.reset();
                 boolean cost = role.role() == ShopMenuLayout.Role.COST;
+                if (cost && !shop.trades()) return;
                 if (shops.editor().click(shop, role.row(), cost, role.index(), click, cursor,
                         shops.maxOffers(shop.owner(), viewer)))
                 {
@@ -129,6 +138,7 @@ final class OwnerMenu extends StallMenu
         codes.castled.stall.config.StallConfig config = shops.config();
         TradePlanner<ItemStack> planner = shops.planner();
         SlotInventory<ItemStack> stock = shops.stock(shop).map(PaperStock::slots).orElse(null);
+        var money = shops.extension(shop).orElse(null);
         long tick = shops.currentTick();
 
         List<Offer<ItemStack>> offers = shop.offers();
@@ -138,18 +148,23 @@ final class OwnerMenu extends StallMenu
             {
                 Offer<ItemStack> offer = offers.get(row);
                 inventory.setItem(ShopMenuLayout.removeSlot(row),
-                        MenuItems.removeButton(config, lang, removal.isArmed(offer.id(), tick)));
-                drawItems(config, lang, row, offer.costs(), true);
+                        MenuItems.removeButton(shops.config(), lang, removal.isArmed(offer.id(), tick)));
+                if (money == null) drawItems(config, lang, row, offer.costs(), true);
                 drawItems(config, lang, row, offer.rewards(), false);
-                int inStock = stock == null || !offer.isComplete() ? 0 : planner.timesInStock(offer, stock);
-                inventory.setItem(ShopMenuLayout.statusSlot(row), MenuItems.ownerStatus(config, lang, offer.isComplete(),
-                        inStock, stock == null ? List.of() : planner.missingStock(offer, stock)));
+                String price = money == null ? null : money.price(offer).orElse(null);
+                boolean complete = money == null ? offer.isComplete() : price != null && !offer.rewards().isEmpty();
+                int inStock = stock == null || !complete ? 0 : planner.timesInStock(offer, stock);
+                inventory.setItem(ShopMenuLayout.statusSlot(row), money != null && !complete
+                        ? MenuItems.moneyIncomplete(shops.config(), lang)
+                        : MenuItems.ownerStatus(shops.config(), lang, complete, inStock,
+                                stock == null ? List.of() : planner.missingStock(offer, stock)));
+                if (money != null) inventory.setItem(ShopMenuLayout.buySlot(row), MenuItems.priceButton(shops.config(), lang, price));
             }
             else if (row == offers.size() && offers.size() < shops.maxOffers(shop.owner(), viewer))
             {
-                drawItems(config, lang, row, OfferSlots.empty(true), true);
+                if (money == null) drawItems(config, lang, row, OfferSlots.empty(true), true);
                 drawItems(config, lang, row, OfferSlots.empty(false), false);
-                inventory.setItem(ShopMenuLayout.statusSlot(row), MenuItems.newOffer(config, lang));
+                inventory.setItem(ShopMenuLayout.statusSlot(row), MenuItems.newOffer(shops.config(), lang, money != null));
             }
         }
     }

@@ -4,7 +4,9 @@ import java.util.Objects;
 
 /** Stored with the shop. An unavailable type never silently falls back to bartering. */
 public record Appearance(String name, boolean glass, boolean open, int period, String type) {
-    public static final Appearance DEFAULT = new Appearance("", true, true, 0, "trade");
+    /** The built-in type: items for items. */
+    public static final String TRADE = "trade";
+    public static final Appearance DEFAULT = new Appearance("", true, true, 0, TRADE);
     public Appearance {
         name = Objects.requireNonNull(name).strip();
         if (name.codePointCount(0, name.length()) > 32 || name.codePoints().anyMatch(c ->

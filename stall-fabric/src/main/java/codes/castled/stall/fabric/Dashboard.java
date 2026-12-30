@@ -49,7 +49,7 @@ final class Dashboard extends StallMenu {
         }
         for (var c : controls) display.setItem(c.slot(), MenuItems.named(
                 BuiltInRegistries.ITEM.getValue(Identifier.withDefaultNamespace(c.icon())),
-                FabricText.itemLine("&b&l" + c.title()), FabricText.itemLines(List.of("&7" + c.hint()))));
+                FabricText.itemLine("§b§l" + c.title()), FabricText.itemLines(List.of("§7" + c.hint()))));
     }
 
     @Override public void clicked(int slot, int button, ContainerInput input, Player player) {

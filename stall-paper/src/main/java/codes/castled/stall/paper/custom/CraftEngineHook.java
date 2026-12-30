@@ -19,7 +19,7 @@ public final class CraftEngineHook
         Method getState = null;
         try
         {
-            Class<?> ceBlocks = Class.forName("net.momirealms.craftengine.bukkit.api.CraftEngineBlocks");
+            Class<?> ceBlocks = org.bukkit.Bukkit.getPluginManager().getPlugin("CraftEngine").getClass().getClassLoader().loadClass("net.momirealms.craftengine.bukkit.api.CraftEngineBlocks");
             isBlock = ceBlocks.getMethod("isCustomBlock", Block.class);
             getState = ceBlocks.getMethod("getCustomBlockState", Block.class);
         }

@@ -35,7 +35,7 @@ public final class ShopProtection
     {
         FabricShops shops = active;
         if (shops != null && !level.isClientSide() && shops.shopAt(level,pos)
-                .filter(shop -> !"trade".equals(shop.appearance().type())).isPresent()) return false;
+                .filter(shop -> !shop.trades()).isPresent()) return false;
         if (shops == null || level.isClientSide() || !shops.config().protectHopperExtract())
         {
             return true;
@@ -49,7 +49,7 @@ public final class ShopProtection
     {
         FabricShops shops = active;
         if (shops != null && !level.isClientSide() && shops.shopAt(level,pos)
-                .filter(shop -> !"trade".equals(shop.appearance().type())).isPresent()) return false;
+                .filter(shop -> !shop.trades()).isPresent()) return false;
         if (shops == null || level.isClientSide() || shops.config().allowHopperInsert())
         {
             return true;
@@ -93,8 +93,18 @@ public final class ShopProtection
         java.util.ArrayList<BlockPos> affected = new java.util.ArrayList<>(blocks);
         if (shops != null && shops.config().protectExplosions())
         {
-            affected.removeIf(pos -> shops.shopAt(level, pos).isPresent() || shops.shopAtSign(level, pos).isPresent());
+            affected.removeIf(pos -> shops.shopAt(level, pos).isPresent() || shops.shopAtSign(level, pos).isPresent()
+                    || ownedByExtension(level, pos));
         }
         return affected;
+    }
+
+    /** Whether the block at {@code pos} is one an extension uses, such as a card reader. */
+    public static boolean ownedByExtension(Level level, BlockPos pos)
+    {
+        FabricShops shops = active;
+        if (shops == null || level.isClientSide() || shops.extensions().isEmpty()) return false;
+        var block = FabricShops.locate(level, pos);
+        return shops.extensions().stream().anyMatch(extension -> extension.owns(block));
     }
 }

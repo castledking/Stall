@@ -1,111 +1,41 @@
 package codes.castled.stall.paper.custom;
 
+import org.bukkit.Bukkit;
+import org.bukkit.Location;
 import org.bukkit.block.Block;
 
 import java.lang.reflect.Method;
 import java.util.Optional;
 
-/**
- * Safe reflection-based hook for Nexo custom blocks and furniture.
- */
-public final class NexoHook
-{
-    private static final Method IS_BLOCK;
-    private static final Method BLOCK_MECHANIC;
-    private static final Method IS_FURNITURE;
-    private static final Method FURNITURE_MECHANIC;
+/** Nexo exposes the mechanic by Location on some versions, and Block on others. */
+public final class NexoHook {
+    private record Lookup(Method method) {
+        static Lookup find(String api, String name) {
+            var plugin = Bukkit.getPluginManager().getPlugin("Nexo");
+            if (plugin == null) return null;
+            try {
+                var type = plugin.getClass().getClassLoader().loadClass("com.nexomc.nexo.api." + api);
+                try { return new Lookup(type.getMethod(name, Block.class)); }
+                catch (NoSuchMethodException older) { return new Lookup(type.getMethod(name, Location.class)); }
+            } catch (ReflectiveOperationException | LinkageError unavailable) { return null; }
+        }
 
-    static
-    {
-        Method isBlock = null;
-        Method blockMech = null;
-        Method isFurn = null;
-        Method furnMech = null;
-        try
-        {
-            Class<?> nexoBlocks = Class.forName("com.nexomc.nexo.api.NexoBlocks");
-            isBlock = nexoBlocks.getMethod("isCustomBlock", Block.class);
-            blockMech = nexoBlocks.getMethod("customBlockMechanic", Block.class);
+        Optional<String> id(Block block) {
+            try {
+                Object mechanic = method.invoke(null, method.getParameterTypes()[0] == Block.class ? block : block.getLocation());
+                if (mechanic == null) return Optional.empty();
+                return Optional.ofNullable((String) mechanic.getClass().getMethod("getItemID").invoke(mechanic));
+            } catch (ReflectiveOperationException | LinkageError unavailable) { return Optional.empty(); }
         }
-        catch (Throwable ignored)
-        {
-        }
-        try
-        {
-            Class<?> nexoFurniture = Class.forName("com.nexomc.nexo.api.NexoFurniture");
-            isFurn = nexoFurniture.getMethod("isFurniture", Block.class);
-            furnMech = nexoFurniture.getMethod("furnitureMechanic", Block.class);
-        }
-        catch (Throwable ignored)
-        {
-        }
-        IS_BLOCK = isBlock;
-        BLOCK_MECHANIC = blockMech;
-        IS_FURNITURE = isFurn;
-        FURNITURE_MECHANIC = furnMech;
     }
 
-    private NexoHook()
-    {
-    }
-
-    public static boolean isAvailable()
-    {
-        return IS_BLOCK != null || IS_FURNITURE != null;
-    }
-
-    public static Optional<String> customBlockId(Block block)
-    {
-        if (block == null)
-        {
-            return Optional.empty();
-        }
-        if (IS_BLOCK != null && BLOCK_MECHANIC != null)
-        {
-            try
-            {
-                Object isCustom = IS_BLOCK.invoke(null, block);
-                if (Boolean.TRUE.equals(isCustom))
-                {
-                    Object mechanic = BLOCK_MECHANIC.invoke(null, block);
-                    if (mechanic != null)
-                    {
-                        Method getId = mechanic.getClass().getMethod("getItemID");
-                        Object id = getId.invoke(mechanic);
-                        if (id != null)
-                        {
-                            return Optional.of(id.toString());
-                        }
-                    }
-                }
-            }
-            catch (Throwable ignored)
-            {
-            }
-        }
-        if (IS_FURNITURE != null && FURNITURE_MECHANIC != null)
-        {
-            try
-            {
-                Object isFurn = IS_FURNITURE.invoke(null, block);
-                if (Boolean.TRUE.equals(isFurn))
-                {
-                    Object mechanic = FURNITURE_MECHANIC.invoke(null, block);
-                    if (mechanic != null)
-                    {
-                        Method getId = mechanic.getClass().getMethod("getItemID");
-                        Object id = getId.invoke(mechanic);
-                        if (id != null)
-                        {
-                            return Optional.of(id.toString());
-                        }
-                    }
-                }
-            }
-            catch (Throwable ignored)
-            {
-            }
-        }
-        return Optional.empty();
+    private static final Lookup BLOCK = Lookup.find("NexoBlocks", "customBlockMechanic");
+    private static final Lookup FURNITURE = Lookup.find("NexoFurniture", "furnitureMechanic");
+    private NexoHook() { }
+    public static boolean isAvailable() { return BLOCK != null || FURNITURE != null; }
+    public static Optional<String> customBlockId(Block block) {
+        if (block == null) return Optional.empty();
+        var id = BLOCK == null ? Optional.<String>empty() : BLOCK.id(block);
+        return id.isPresent() || FURNITURE == null ? id : FURNITURE.id(block);
     }
 }

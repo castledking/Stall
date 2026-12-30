@@ -10,6 +10,7 @@ import net.minecraft.network.chat.TextColor;
 import net.minecraft.server.level.ServerPlayer;
 
 import java.util.List;
+import java.util.Map;
 
 /** Turns {@code §}-coded text from {@code lang.yml} into Minecraft {@link Component}s. */
 final class FabricText
@@ -59,6 +60,28 @@ final class FabricText
         {
             source.sendFailure(chat(message));
         }
+    }
+
+    /** {@code text} with each {@code {name}} replaced by a component, which keeps the color around it unless it has its own. */
+    static MutableComponent fill(String text, Map<String, Component> parts)
+    {
+        MutableComponent root = Component.empty();
+        for (LegacyText.Span span : LegacyText.parse(text))
+        {
+            MutableComponent styled = Component.empty().withStyle(style -> apply(style, span, false));
+            String rest = span.text();
+            while (!rest.isEmpty())
+            {
+                int open = rest.indexOf('{'), close = rest.indexOf('}', open + 1);
+                Component part = open < 0 || close < 0 ? null : parts.get(rest.substring(open + 1, close));
+                int end = part != null ? open : open < 0 || close < 0 ? rest.length() : close + 1;
+                if (end > 0) styled.append(Component.literal(rest.substring(0, end)));
+                if (part != null) styled.append(part);
+                rest = rest.substring(part != null ? close + 1 : end);
+            }
+            root.append(styled);
+        }
+        return root;
     }
 
     private static MutableComponent parse(String text, boolean item)

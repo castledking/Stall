@@ -98,7 +98,7 @@ final class PaperCases {
                 sample.setInterpolationDelay(0);
                 sample.setTransformation(transform(small?.04f:.59f));
             }
-            String next=(shop.appearance().open()?"&b":"&7Paused  •  ")+shop.title();
+            String next=(shop.appearance().open()?"§b":"§7Paused  •  ")+shop.title();
             if (!next.equals(name)) {
                 title.setText(BukkitItems.text(next));
                 name=next;
