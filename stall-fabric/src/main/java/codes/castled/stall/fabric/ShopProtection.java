@@ -34,6 +34,8 @@ public final class ShopProtection
     public static boolean mayExtract(Level level, BlockPos pos)
     {
         FabricShops shops = active;
+        if (shops != null && !level.isClientSide() && shops.shopAt(level,pos)
+                .filter(shop -> !"trade".equals(shop.appearance().type())).isPresent()) return false;
         if (shops == null || level.isClientSide() || !shops.config().protectHopperExtract())
         {
             return true;
@@ -46,6 +48,8 @@ public final class ShopProtection
     public static boolean mayInsert(Level level, BlockPos pos)
     {
         FabricShops shops = active;
+        if (shops != null && !level.isClientSide() && shops.shopAt(level,pos)
+                .filter(shop -> !"trade".equals(shop.appearance().type())).isPresent()) return false;
         if (shops == null || level.isClientSide() || shops.config().allowHopperInsert())
         {
             return true;

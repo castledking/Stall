@@ -35,3 +35,5 @@ rootProject.name = "Stall"
 include("stall-core")
 include("stall-paper")
 include("stall-fabric")
+
+include("stall-banking", "stall-banking-fabric")

@@ -33,7 +33,7 @@ final class BuyerMenu extends StallMenu
     BuyerMenu(PaperShops shops, Player viewer, Shop<ItemStack> shop)
     {
         super(shops, viewer, shop, ShopMenuLayout.buyerRows(shop.completeOffers().size()),
-                shops.lang().text("menu.titles.buyer", "owner", shop.ownerName()));
+                shop.appearance().name().isEmpty() ? shops.lang().text("menu.titles.buyer", "owner", shop.ownerName()) : shop.title());
         render();
     }
 

@@ -38,7 +38,7 @@ public final class ShopPersistence<I> implements AutoCloseable
     private static final String SHOPS = "shops";
     private static final String BROKEN = "_broken";
     private static final String RETURNS = "returns.json";
-    private static final int RETURNS_SCHEMA = 2;
+    private static final int RETURNS_SCHEMA = 3;
 
     private final Path directory;
     private final ShopCodec<I> codec;
@@ -161,7 +161,8 @@ public final class ShopPersistence<I> implements AutoCloseable
                 JsonObject archived = codec.encode(shop);
                 archived.addProperty("archive_reason", reason);
                 archived.addProperty("archived_at", java.time.Instant.now().toString());
-                files.archive(directory.resolve(RETURNS), returnsJson(returns),
+                files.writeOrdered(directory.resolve(RETURNS), returnsJson(returns));
+                files.archive(
                         directory.resolve(SHOPS).resolve("_orphaned").resolve(shop.id() + ".json"),
                         gson.toJson(archived), shopFile(shop.id()));
             }
@@ -175,6 +176,8 @@ public final class ShopPersistence<I> implements AutoCloseable
         JsonObject json = new JsonObject();
         json.addProperty("schema", RETURNS_SCHEMA);
         json.add("owed", owed);
+        json.add("credits", gson.toJsonTree(returns.credits()));
+        json.add("reward_ids", gson.toJsonTree(returns.awards()));
         JsonArray refunded = new JsonArray();
         returns.refundedShops().stream().sorted().forEach(id -> refunded.add(id.toString()));
         json.add("refunded_shops", refunded);
@@ -238,12 +241,26 @@ public final class ShopPersistence<I> implements AutoCloseable
             {
                 json.getAsJsonArray("refunded_shops").forEach(id -> refunded.add(UUID.fromString(id.getAsString())));
             }
+            int schema = json.has("schema") ? json.get("schema").getAsInt() : 1;
+            if (schema > RETURNS_SCHEMA) throw new IllegalArgumentException("Newer token ledger");
             returns.restore(saved);
+            if (schema >= 3) {
+                var totals = new HashMap<UUID, Long>();
+                json.getAsJsonObject("credits").entrySet().forEach(e ->
+                        totals.put(UUID.fromString(e.getKey()), e.getValue().getAsLong()));
+                if (!totals.keySet().containsAll(saved.keySet())) throw new IllegalArgumentException("Missing token credits");
+                returns.restoreCredits(totals);
+                if (json.has("reward_ids")) {
+                    var ids = new HashMap<String,Integer>();
+                    json.getAsJsonObject("reward_ids").entrySet().forEach(e -> ids.put(e.getKey(),e.getValue().getAsInt()));
+                    returns.restoreAwards(ids);
+                }
+            }
             returns.restoreRefunded(refunded);
         }
         catch (IOException | RuntimeException failure)
         {
-            quarantine(file, failure);
+            throw new IllegalStateException("Cannot load token ledger. Preserve and repair " + file, failure);
         }
     }
 

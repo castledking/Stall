@@ -414,7 +414,7 @@ final class ShopListener implements Listener
     @EventHandler
     void onJoin(PlayerJoinEvent event)
     {
-        int owed = shops.tokensOwed(event.getPlayer().getUniqueId());
+        int owed = shops.pending(event.getPlayer());
         if (owed > 0)
         {
             BukkitItems.send(event.getPlayer(), shops.lang().chat(

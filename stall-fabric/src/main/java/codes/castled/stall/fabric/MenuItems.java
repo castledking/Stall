@@ -185,7 +185,7 @@ final class MenuItems
                 available ? FabricText.itemLines(lang.lines("menu.buy-button.lore")) : List.of());
     }
 
-    private static ItemStack named(Item item, Component name, List<Component> lore)
+    static ItemStack named(Item item, Component name, List<Component> lore)
     {
         ItemStack stack = new ItemStack(item);
         stack.set(DataComponents.CUSTOM_NAME, name);

@@ -46,7 +46,7 @@ final class StallPermissions
         Identifier node = Identifier.fromNamespaceAndPath(StallFabric.MOD_ID, path);
         return switch (path)
         {
-            case USE, CREATE, TOKEN -> subject.checkPermission(node, true);
+            case USE, CREATE, TOKEN, "display" -> subject.checkPermission(node, true);
             case ADMIN, CREATE_SIGN, ShopLimits.UNLIMITED_PERMISSION -> subject.checkPermission(node, PermissionLevel.GAMEMASTERS);
             default -> subject.checkPermission(node, false);
         };

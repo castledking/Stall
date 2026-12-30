@@ -72,6 +72,8 @@ final class PaperSignViews
                 {
                     VirtualPlacement placed = virtualSign(world, key, anchor, location);
                     if (placed == null) continue;
+                    if (!FoliaSupport.PRESENT && placed.pos().y()>anchor.y() && shops.presentation.enabled() && shop.appearance().glass()
+                            && shop.offers().stream().anyMatch(o -> !o.rewards().isEmpty())) continue;
                     pos = placed.pos();
                     block = placed.block();
                     data = placed.data();

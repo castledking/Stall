@@ -59,11 +59,16 @@ final class StallCommands
                         .then(Commands.argument("player", CommandArguments.word())
                                 .suggests(CommandArguments.names(server -> Arrays.asList(server.getPlayerNames())))
                                 .executes(context -> give(context.getSource(), shops,
-                                        StringArgumentType.getString(context, "player"), 1))
+                                        StringArgumentType.getString(context, "player"), 1, null))
                                 .then(Commands.argument("amount", CommandArguments.integer(1, Tokens.MAX_PER_COMMAND))
                                         .executes(context -> give(context.getSource(), shops,
                                                 StringArgumentType.getString(context, "player"),
-                                                IntegerArgumentType.getInteger(context, "amount"))))))
+                                                IntegerArgumentType.getInteger(context, "amount"), null))
+                                        .then(Commands.argument("event", CommandArguments.word())
+                                                .executes(context -> give(context.getSource(), shops,
+                                                        StringArgumentType.getString(context, "player"),
+                                                        IntegerArgumentType.getInteger(context, "amount"),
+                                                        StringArgumentType.getString(context, "event")))))))
                 .then(buildMaxCommand(shops));
 
         dispatcher.register(Commands.literal(name)
@@ -84,6 +89,8 @@ final class StallCommands
                                         StringArgumentType.getString(context, "player")))))
                 .then(Commands.literal("info").executes(context -> info(context.getSource(), shops)))
                 .then(Commands.literal("remove").executes(context -> remove(context.getSource(), shops)))
+                .then(Commands.literal("rename").then(Commands.argument("name", CommandArguments.greedyString())
+                        .executes(ctx -> rename(ctx.getSource(), shops, StringArgumentType.getString(ctx, "name")))))
                 .then(Commands.literal("reclaim").executes(context -> reclaim(context.getSource(), shops)))
                 .then(Commands.literal("preview").executes(context -> preview(context.getSource(), shops)))
                 .then(Commands.literal("messages")
@@ -175,7 +182,8 @@ final class StallCommands
             return 0;
         }
         ServerPlayer player = source.getPlayerOrException();
-        shops.giveTokens(player, amount);
+        int inserted = shops.giveTokens(player, amount);
+        if (inserted != amount) return amount;
         FabricText.sendSuccess(source, shops.lang().chat(
                 amount == 1 ? "commands.token.one" : "commands.token.many",
                 "amount", String.valueOf(amount)), false);
@@ -251,6 +259,24 @@ final class StallCommands
         return offers.size();
     }
 
+    private static int rename(CommandSourceStack source, FabricShops shops, String name) throws CommandSyntaxException {
+        ServerPlayer player = source.getPlayerOrException();
+        var shop = targetShop(player, shops).orElse(null);
+        if (shop == null || !shops.mayManage(player, shop)) {
+            FabricText.send(player, "&cLook at a shop you manage.");
+            return 0;
+        }
+        try {
+            shop.customize(shop.appearance().rename(name.equals("-") ? "" : name));
+            shops.edited(shop);
+            FabricText.send(player, "&aShop renamed to " + shop.title());
+            return 1;
+        } catch (IllegalArgumentException bad) {
+            FabricText.send(player, "&cUse up to 32 plain characters.");
+            return 0;
+        }
+    }
+
     private static int remove(CommandSourceStack source, FabricShops shops) throws CommandSyntaxException
     {
         StallLang lang = shops.lang();
@@ -268,6 +294,10 @@ final class StallCommands
             FabricText.sendFailure(source, lang.chat("shops.belongs-to", "owner", shop.ownerName()));
             return 0;
         }
+        if (shops.locked(shop)) {
+            FabricText.sendFailure(source,"Checkout recovery is pending. The shop stays locked.");
+            return 0;
+        }
         if (!shops.extraStockEmpty(player.level(), shop))
         {
             FabricText.sendFailure(source, lang.chat("commands.remove.extra-stock-not-empty"));
@@ -281,7 +311,7 @@ final class StallCommands
         {
             message += switch (token)
             {
-                case NONE, DROPPED -> "";
+                case NONE -> "";
                 case GIVEN -> own
                         ? lang.text("commands.remove.token-own-inventory")
                         : lang.text("commands.remove.token-other-inventory");
@@ -297,6 +327,7 @@ final class StallCommands
         StallLang lang = shops.lang();
         ServerPlayer player = source.getPlayerOrException();
         int owed = shops.reclaimTokens(player);
+        if (owed == 0 && shops.tokensOwed(player.getUUID()) > 0) return 0;
         if (owed == 0)
         {
             FabricText.sendFailure(source, lang.chat("commands.reclaim.none"));
@@ -370,7 +401,7 @@ final class StallCommands
         return 1;
     }
 
-    private static int give(CommandSourceStack source, FabricShops shops, String name, int amount)
+    private static int give(CommandSourceStack source, FabricShops shops, String name, int amount, String event)
     {
         StallLang lang = shops.lang();
         int max = shops.config().maxTokensPerCommand();
@@ -380,18 +411,33 @@ final class StallCommands
             return 0;
         }
         ServerPlayer target = source.getServer().getPlayerList().getPlayerByName(name);
-        if (target == null)
-        {
-            FabricText.sendFailure(source, lang.chat("commands.player-offline", "player", name));
+        UUID id;
+        if (target != null) id = target.getUUID();
+        else {
+            try { id = UUID.fromString(name); }
+            catch (IllegalArgumentException ignored) {
+                id = source.getServer().services().nameToIdCache().get(name)
+                        .map(net.minecraft.server.players.NameAndId::id).orElse(null);
+            }
+        }
+        if (id == null) {
+            FabricText.sendFailure(source, lang.chat("commands.player-not-found", "player", name));
             return 0;
         }
-        shops.giveTokens(target, amount);
-        String tokens = lang.text(amount == 1 ? "commands.give.token-one" : "commands.give.token-many",
-                "amount", String.valueOf(amount));
-        FabricText.send(target, lang.chat("commands.give.received",
-                "tokens", tokens, "amount", String.valueOf(amount)));
-        FabricText.sendSuccess(source, lang.chat("commands.give.sent",
-                "player", target.getPlainTextName(), "tokens", tokens, "amount", String.valueOf(amount)), true);
+        try {
+            if (!shops.grant(id,amount,event)) {
+                FabricText.sendSuccess(source,lang.chat("commands.give.already"),false);
+                return amount;
+            }
+        } catch (IllegalArgumentException invalid) {
+            FabricText.sendFailure(source,lang.chat("commands.give.invalid-id"));
+            return 0;
+        }
+        if (target != null && shops.deliver(target, amount) == amount) {
+            String tokens = lang.text(amount == 1 ? "commands.give.token-one" : "commands.give.token-many", "amount", String.valueOf(amount));
+            FabricText.send(target, lang.chat("commands.give.received", "tokens", tokens, "amount", String.valueOf(amount)));
+        }
+        FabricText.sendSuccess(source, lang.chat("commands.give.awarded", "player", name, "amount", String.valueOf(amount)), true);
         return amount;
     }
 
@@ -437,7 +483,7 @@ final class StallCommands
         return text;
     }
 
-    private static Optional<Shop<ItemStack>> targetShop(ServerPlayer player, FabricShops shops)
+    static Optional<Shop<ItemStack>> targetShop(ServerPlayer player, FabricShops shops)
     {
         HitResult hit = player.pick(player.blockInteractionRange(), 1.0F, false);
         if (hit.getType() != HitResult.Type.BLOCK || !(hit instanceof BlockHitResult blockHit))

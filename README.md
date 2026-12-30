@@ -14,7 +14,7 @@
 
 Stall shops are real blocks with real stock. There is no client mod and no resource pack, and no stock kept in a plugin file: what a shop sells is whatever sits in its container, and players on an unmodified client can use every part of it.
 
-> **Status:** Stall is new. See [docs/PLAN.md](docs/PLAN.md) for the plan and progress.
+> **1.1 development build** • Read the [upgrade and reward guide](docs/MANAGEMENT.md) before opening existing worlds. Back up the token ledger and player data together. See [test coverage](docs/TESTING.md) and the optional [Stall-Banking preview](docs/BANKING.md).
 
 ---
 
@@ -22,7 +22,7 @@ Stall shops are real blocks with real stock. There is no client mod and no resou
 
 1. **Get a Stall token** with `/stall token`.
 2. **Use the token on a barrel, chest or shulker box** you're allowed to open. It becomes your shop, and whatever is inside is your stock.
-3. **Set up offers.** Sneak and right-click your shop with an empty hand to add trades: up to two items the buyer pays, and up to three items they get back, each with its own quantity. Click an item from your inventory into a slot to add it; your item stays with you.
+3. **Set up offers.** Sneak and right-click your shop with both hands empty. Choose **Edit offers**. Each trade can have up to two items the buyer pays, and up to three items they get back, each with its own quantity. Click an item from your inventory into a slot to add it; your item stays with you.
 4. **Players buy with a click.** Anyone else who right-clicks your shop sees your offers and can buy any offer the shop has stock for.
 5. **Move it whenever you like.** Break your shop or use `/stall remove` and the token comes back to you, ready to set up somewhere else.
 
@@ -49,6 +49,10 @@ Set `signs.scroll-items: false` to keep the item count steady, or tune `signs.sc
 in `config.yml`, and `/stall admin reload` applies changes.
 
 ## Features
+
+- **Owner dashboard** for sales status, naming, offers, stock, previews and display settings. Nearby players see a glass case that cycles through up to six products on Fabric and conventional Paper or Spigot. Regionized servers keep signs and inventory menus.
+- **Optional display menus** on Fabric. Set `menu=TEXT_DISPLAY` in [display.properties](docs/examples/display.properties) for projected owner and buyer controls. Inventory remains the default.
+- **Persistent rewards** for rank promotions, offline grants, full inventories and shop refunds. Free up space and run `/stall reclaim`. Give each promotion its own retry-safe ID, for example `stall admin give Sam 12 season4.gold.118`.
 
 - **Physical shops:** a shop is a vanilla barrel, chest, trapped chest or shulker box, and its contents are the shop's stock. Payments go into the same container.
 - **Custom furniture & block models:** supports custom blocks and models from **CraftEngine**, **Nexo**, and **Oraxen** as shop containers, with configurable stock capacity (9 to 54 slots) and custom inventory titles.
@@ -93,10 +97,11 @@ LuckPerms is optional on both platforms. Without a permission plugin or mod, Sta
 | `/stall list <player>` | List another player's shops. Needs `stall.admin`. |
 | `/stall info` | Show the owner and offers of the shop you're looking at. |
 | `/stall remove` | Remove the shop you're looking at and give its token back to its owner. Operators can remove any shop. |
-| `/stall reclaim` | Collect tokens from shops removed while you were offline. |
+| `/stall rename <name or ->` | Name the targeted shop or reset its title. |
+| `/stall reclaim` | Collect pending grants and refunds that fit in your inventory. |
 | `/stall preview` | See your own shops the way buyers do, to test them. |
 | `/stall messages [purchases\|sales]` | Turn your purchase confirmations, sale messages, or both off or back on. |
-| `/stall admin give <player> [amount]` | Give a player Stall tokens. |
+| `/stall admin give <player-or-uuid> [amount] [event-id]` | Credit tokens, including offline rewards. Reuse an event ID for retries. |
 | `/stall admin max <limit\|offers> <set\|add\|take> <player> <amount>` | Set, add, or take from a player's shop limit or max offers override. |
 | `/stall admin max <limit\|offers> reset <player>` | Reset a player's shop limit or max offers override. |
 | `/stall admin reload` | Reload `config.yml` and `lang.yml`. |
@@ -107,6 +112,7 @@ On Fabric, the same permissions are checked through Fabric API's permission API,
 
 | Permission | Default | |
 | --- | --- | --- |
+| `stall.display` | everyone | Change the glass case and cycle speed when enabled by the server. |
 | `stall.use` | everyone | Open shops and buy from them. |
 | `stall.create` | everyone | Turn a barrel, chest or shulker box into a shop with a token. |
 | `stall.create.sign` | operators | Link a `[Stall]` sign to an adjacent container without spending a token. |
@@ -133,7 +139,7 @@ Stall keeps its data in the world's own save folder, so backing up the world bac
   shops/<shop id>.json   one file per shop: its owner, location and offers
   shops/_broken/         files that couldn't be loaded, moved aside instead of deleted
   shops/_orphaned/       removed shop records kept for recovery
-  returns.json           tokens waiting for /stall reclaim
+  returns.json           credits, pending grants, reward IDs and shop refund records
 ```
 
 Settings that belong to the server rather than the world sit beside `config.yml` (`plugins/Stall/` on
@@ -162,5 +168,7 @@ Building needs Java 25.
 | `stall-core` | Shop model, trade planner and menu layout, shared by both platforms. It has no Paper, Fabric or Minecraft code, and the build fails if any creeps in. | bundled into both jars |
 | `stall-paper` | The plugin for Spigot, Paper, Purpur and Folia. | `stall-paper/build/libs/Stall-Paper-<version>.jar` |
 | `stall-fabric` | The Fabric mod. Install it with Fabric API. | `stall-fabric/build/libs/Stall-Fabric-<version>.jar` |
+| `stall-banking` | Cart settlement, order journal and provider contract. | bundled in the addon |
+| `stall-banking-fabric` | Optional server addon for the receipt-enabled Allium native economy. | `stall-banking-fabric/build/libs/Stall-Banking-Fabric-<version>.jar` |
 
 [docs/TESTING.md](docs/TESTING.md) is the checklist for testing a build in game.

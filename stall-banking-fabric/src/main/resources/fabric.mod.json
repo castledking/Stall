@@ -1,0 +1,18 @@
+{
+  "schemaVersion": 1,
+  "id": "stall_banking",
+  "version": "${version}",
+  "name": "Stall-Banking",
+  "description": "Optional card checkout for Stall and Allium's native economy.",
+  "authors": ["CASTLED CODEX"],
+  "environment": "server",
+  "entrypoints": {"main": ["codes.castled.banking.fabric.Banking"]},
+  "depends": {
+    "fabricloader": ">=${loaderMinimum}",
+    "minecraft": "${minecraftDependency}",
+    "java": ">=${javaVersion}",
+    "stall": ">=${version}",
+    "fabric-api": "*"
+  },
+  "suggests": {"allium": "*"}
+}

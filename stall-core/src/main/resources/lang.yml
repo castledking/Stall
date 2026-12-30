@@ -135,9 +135,10 @@ shops:
     - "&eThat's a Stall token."
     - "&7Right-click a barrel or chest with it to make it your shop."
   removed-notify: "&eYour shop was removed. Its token is back in your inventory."
+  removed-pending: "&eYour shop at {location} was removed. Make space and use /stall reclaim."
   removed-at-notify: "&eYour shop at {location} was removed. Its token is back in your inventory."
-  join-reclaim-one: "&eA Stall token is waiting for you from removed shops. Use /stall reclaim to collect."
-  join-reclaim-many: "&e{count} Stall tokens are waiting for you from removed shops. Use /stall reclaim to collect."
+  join-reclaim-one: "&eA Stall token is waiting for you. Use /stall reclaim to collect."
+  join-reclaim-many: "&e{count} Stall tokens are waiting for you. Use /stall reclaim to collect."
 
 # --- Commands --------------------------------------------------------------------------------------
 commands:
@@ -161,13 +162,13 @@ commands:
       - "&7/stall list - list your shops"
       - "&7/stall info - show the shop you're looking at"
       - "&7/stall remove - remove the shop you're looking at"
-      - "&7/stall reclaim - collect tokens from shops removed while you were away"
+      - "&7/stall reclaim - collect pending tokens"
       - "&7/stall preview - see your own shops as a buyer does"
       - "&7/stall messages [purchases|sales] - turn purchase or sale messages off or on"
     admin-lines:
       - "&7/stall list <player> - list another player's shops"
       - "&7/stall admin reload - reload config and language files"
-      - "&7/stall admin give <player> [amount] - give Stall tokens"
+      - "&7/stall admin give <player> [amount] [event-id] - credit tokens"
       - "&7/stall admin max <limit|offers> <set|add|take> <player> <amount> - set player limits"
 
   token:
@@ -201,6 +202,7 @@ commands:
     token-owed: " They'll get its token back with /stall reclaim."
 
   reclaim:
+    pending: "&e{count} Stall token(s) waiting. Make room and use /stall reclaim."
     none: "&cYou have no tokens waiting."
     one: "&aHere's your Stall token back."
     many: "&aHere are your {count} Stall tokens back."
@@ -222,6 +224,9 @@ commands:
     disabled: "&aYour own shops open normally again."
 
   give:
+    already: "&eThis reward was already credited. No extra tokens issued."
+    invalid-id: "&cUse a unique reward ID of 1-80 letters, digits, dots, hyphens or underscores and keep its amount unchanged."
+    awarded: "&aCredited {amount} Stall token(s) to {player}. Uncollected tokens stay available with /stall reclaim."
     token-one: "a Stall token"
     token-many: "{amount} Stall tokens"
     received: "&aYou received {tokens}. Use one on a barrel or chest to make it your shop."

@@ -177,7 +177,7 @@ final class MenuItems
         return (matched != null && matched.isItem() && !matched.isAir()) ? matched : fallback;
     }
 
-    private static ItemStack named(Material material, String name, List<String> lore)
+    static ItemStack named(Material material, String name, List<String> lore)
     {
         ItemStack stack = new ItemStack(material);
         BukkitItems.editMeta(stack, meta ->

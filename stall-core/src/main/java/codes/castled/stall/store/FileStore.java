@@ -60,21 +60,22 @@ final class FileStore implements AutoCloseable
     /** Ledger writes must keep their order relative to orphan archival, rather than coalescing. */
     void writeOrdered(Path file, String content)
     {
-        io.execute(() ->
+        // Inventory mutations must never overtake the durable credit or a previous archive.
+        java.util.concurrent.CompletableFuture.runAsync(() ->
         {
-            try { writeAtomically(file, content); }
-            catch (IOException | RuntimeException failure) { log.warn("Could not save " + file, failure); }
-        });
+            try { writeAtomically(file, content, true); }
+            catch (IOException failure) { throw new java.io.UncheckedIOException(failure); }
+        }, io).join();
     }
 
     /** Save the refund first. A crash before deletion is recovered using the ledger's shop IDs. */
-    void archive(Path ledger, String refunds, Path archive, String shop, Path original)
+    void archive(Path archive, String shop, Path original)
     {
         io.execute(() ->
         {
             try
             {
-                writeAtomically(ledger, refunds);
+                // The ledger was committed synchronously before scheduling the archive.
                 writeAtomically(archive, shop);
                 Files.deleteIfExists(original);
             }
@@ -155,6 +156,11 @@ final class FileStore implements AutoCloseable
 
     static void writeAtomically(Path file, String content) throws IOException
     {
+        writeAtomically(file,content,false);
+    }
+
+    private static void writeAtomically(Path file, String content, boolean ledger) throws IOException
+    {
         Files.createDirectories(file.toAbsolutePath().getParent());
         Path temporary = file.resolveSibling(file.getFileName() + ".tmp");
         try (FileChannel channel = FileChannel.open(temporary, StandardOpenOption.CREATE,
@@ -173,6 +179,7 @@ final class FileStore implements AutoCloseable
         }
         catch (AtomicMoveNotSupportedException unsupported)
         {
+            if (ledger) throw unsupported;
             Files.move(temporary, file, StandardCopyOption.REPLACE_EXISTING);
         }
     }

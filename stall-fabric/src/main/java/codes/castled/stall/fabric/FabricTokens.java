@@ -87,7 +87,7 @@ final class FabricTokens
     {
         try
         {
-            GameProfile profile = new GameProfile(UUID.randomUUID(), "");
+            GameProfile profile = new GameProfile(UUID.nameUUIDFromBytes(base64.getBytes(java.nio.charset.StandardCharsets.UTF_8)), "");
             try
             {
                 Method propsMethod = profile.getClass().getMethod("properties");

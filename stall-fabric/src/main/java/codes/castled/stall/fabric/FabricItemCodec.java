@@ -29,11 +29,11 @@ import java.util.Base64;
  * vanilla pieces Paper builds it from: the item codec written as NBT, the current {@code DataVersion}
  * added, then gzip. Reading runs the data fixer from the saved version, as Paper does.
  */
-final class FabricItemCodec implements ItemCodec<ItemStack>
+public final class FabricItemCodec implements ItemCodec<ItemStack>
 {
     private final RegistryOps<Tag> ops;
 
-    FabricItemCodec(HolderLookup.Provider registries)
+    public FabricItemCodec(HolderLookup.Provider registries)
     {
         this.ops = registries.createSerializationContext(NbtOps.INSTANCE);
     }

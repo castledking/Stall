@@ -45,7 +45,10 @@ public final class StallFabric implements ModInitializer
      */
     private static final Identifier CREATE_PHASE = Identifier.fromNamespaceAndPath(MOD_ID, "create");
 
-    private final FabricShops shops = new FabricShops(LOGGER);
+    public static boolean useScreen(ServerPlayer p) { return shops.displays.interact(p); }
+    public static StallMarket market() { return shops; }
+
+    private static final FabricShops shops = new FabricShops(LOGGER);
 
     private static FabricShops signShops;
 
@@ -76,6 +79,7 @@ public final class StallFabric implements ModInitializer
             {
                 return InteractionResult.PASS;
             }
+            if (hand == InteractionHand.MAIN_HAND && useScreen(serverPlayer)) return InteractionResult.SUCCESS;
             if (hand == InteractionHand.MAIN_HAND && shops.useShopSign(serverPlayer, (ServerLevel) level, hit.getBlockPos()))
             {
                 return InteractionResult.SUCCESS;
@@ -86,6 +90,10 @@ public final class StallFabric implements ModInitializer
                     || !FabricContainers.isSupported(level.getBlockState(hit.getBlockPos())))
             {
                 return InteractionResult.PASS;
+            }
+            if (shops.locked(shop.get())) {
+                FabricText.send(serverPlayer, "&eCheckout unavailable. This shop is locked until its provider recovers.");
+                return InteractionResult.FAIL;
             }
             boolean previewing = shops.isPreviewing(player.getUUID());
             boolean owner = shop.get().isOwner(player.getUUID()) && !previewing;
@@ -104,6 +112,8 @@ public final class StallFabric implements ModInitializer
                 FabricText.send(serverPlayer, shops.lang().chat("shops.paused"));
                 return InteractionResult.SUCCESS;
             }
+            if (hand == InteractionHand.MAIN_HAND && !owner && shops.reader(serverPlayer,shop.get()))
+                return InteractionResult.SUCCESS;
             if (manager && sneaking && emptyHanded)
             {
                 shops.openOwnerMenu(serverPlayer, shop.get());
@@ -153,6 +163,7 @@ public final class StallFabric implements ModInitializer
             if (existing.isPresent())
             {
                 Shop<ItemStack> shop = existing.get();
+                if (shops.locked(shop)) return InteractionResult.FAIL;
                 boolean previewing = shops.isPreviewing(player.getUUID());
                 boolean owner = shop.isOwner(player.getUUID()) && !previewing;
                 boolean manager = owner || (!previewing && StallPermissions.has(serverPlayer, StallPermissions.ADMIN));
@@ -169,7 +180,7 @@ public final class StallFabric implements ModInitializer
                     return InteractionResult.SUCCESS;
                 }
                 // The owner restocking: a large barrel opens as one 54-slot view instead of the barrel's own 27.
-                if (owner && active && !player.isSecondaryUseActive() && shops.grantLargeStock(serverPlayer, shop, state)
+                if (owner && active && shop.appearance().type().equals("trade") && !player.isSecondaryUseActive() && shops.grantLargeStock(serverPlayer, shop, state)
                         && shops.openStock(serverPlayer, shop))
                 {
                     return InteractionResult.SUCCESS;
@@ -218,6 +229,7 @@ public final class StallFabric implements ModInitializer
                 }
                 return true;
             }
+            if (shops.locked(shop.get())) return false;
             if (shop.get().isOwner(player.getUUID())
                     || !(player instanceof ServerPlayer serverPlayer)
                     || StallPermissions.has(serverPlayer, StallPermissions.ADMIN))
@@ -248,6 +260,7 @@ public final class StallFabric implements ModInitializer
         ServerTickEvents.END_SERVER_TICK.register(server ->
         {
             shops.endOfTick();
+            shops.displays.tick(server);
             shops.refreshSignViews(server);
             if (server.getTickCount() % 200 == 0) shops.sweep(server);
             if (server.getTickCount() % shops.config().menuRefreshTicks() == 0)
@@ -258,7 +271,7 @@ public final class StallFabric implements ModInitializer
 
         ServerPlayConnectionEvents.JOIN.register((handler, sender, server) ->
         {
-            int owed = shops.tokensOwed(handler.player.getUUID());
+            int owed = shops.pending(handler.player);
             if (owed > 0)
             {
                 FabricText.send(handler.player, shops.lang().chat(

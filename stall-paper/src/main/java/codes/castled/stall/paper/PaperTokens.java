@@ -126,7 +126,7 @@ final class PaperTokens
         try
         {
             Method createProfile = Bukkit.class.getMethod("createProfile", UUID.class, String.class);
-            Object profile = createProfile.invoke(null, UUID.randomUUID(), "");
+            Object profile = createProfile.invoke(null, UUID.nameUUIDFromBytes(base64Skin.getBytes(java.nio.charset.StandardCharsets.UTF_8)), "");
             Class<?> propClass = Class.forName("com.destroystokyo.paper.profile.ProfileProperty");
             Constructor<?> propCtor = propClass.getConstructor(String.class, String.class);
             Object prop = propCtor.newInstance("textures", base64Skin);
@@ -145,7 +145,7 @@ final class PaperTokens
         {
             Class<?> gameProfileClass = Class.forName("com.mojang.authlib.GameProfile");
             Constructor<?> gpCtor = gameProfileClass.getConstructor(UUID.class, String.class);
-            Object gameProfile = gpCtor.newInstance(UUID.randomUUID(), "");
+            Object gameProfile = gpCtor.newInstance(UUID.nameUUIDFromBytes(base64Skin.getBytes(java.nio.charset.StandardCharsets.UTF_8)), "");
             Method getProperties = gameProfileClass.getMethod("getProperties");
             Object properties = getProperties.invoke(gameProfile);
             Class<?> propertyClass = Class.forName("com.mojang.authlib.properties.Property");

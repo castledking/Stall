@@ -75,3 +75,13 @@ tasks.processResources {
         expand(properties)
     }
 }
+
+// Opt-in fixture. Never include the probe in a distribution or in a normal server boot.
+val probe by sourceSets.creating {
+    compileClasspath += sourceSets.main.get().output + sourceSets.main.get().compileClasspath
+}
+tasks.register<Jar>("probeJar") {
+    from(probe.output)
+    archiveClassifier.set("test-only")
+    destinationDirectory.set(layout.buildDirectory.dir("probe"))
+}

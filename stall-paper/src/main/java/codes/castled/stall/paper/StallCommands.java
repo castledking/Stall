@@ -76,6 +76,7 @@ final class StallCommands implements CommandExecutor, TabCompleter
                 };
                 case "info" -> args.length == 1 ? info(sender, shops) : usage(sender, label);
                 case "remove" -> args.length == 1 ? remove(sender, shops) : usage(sender, label);
+                case "rename" -> args.length >= 2 ? rename(sender, shops, String.join(" ", java.util.Arrays.copyOfRange(args, 1, args.length))) : usage(sender, label);
                 case "reclaim" -> args.length == 1 ? reclaim(sender, shops) : usage(sender, label);
                 case "preview" -> args.length == 1 ? preview(sender, shops) : usage(sender, label);
                 case "messages" -> switch (args.length)
@@ -103,9 +104,9 @@ final class StallCommands implements CommandExecutor, TabCompleter
             shops.reloadConfig();
             return succeed(sender, shops.lang().chat("commands.reload"), 1);
         }
-        if (args.length >= 3 && args.length <= 4 && args[1].equalsIgnoreCase("give"))
+        if (args.length >= 3 && args.length <= 5 && args[1].equalsIgnoreCase("give"))
         {
-            return give(sender, args[2], amount(args, 3));
+            return give(sender, args[2], amount(args, 3), args.length == 5 ? args[4] : null);
         }
         if (args.length >= 2 && args[1].equalsIgnoreCase("max"))
         {
@@ -265,7 +266,7 @@ final class StallCommands implements CommandExecutor, TabCompleter
         List<String> suggestions = new ArrayList<>();
         if (args.length == 1)
         {
-            suggestions.addAll(List.of("list", "info", "remove", "reclaim", "preview", "messages"));
+            suggestions.addAll(List.of("list", "info", "remove", "reclaim", "rename", "preview", "messages"));
             if (sender.hasPermission("stall.token")) suggestions.add("token");
             if (sender.hasPermission("stall.admin")) suggestions.add("admin");
         }
@@ -372,7 +373,8 @@ final class StallCommands implements CommandExecutor, TabCompleter
         {
             return fail(source, shops.lang().chat("commands.players-only"));
         }
-        shops.giveTokens(player, amount);
+        int inserted = shops.giveTokens(player, amount);
+        if (inserted != amount) return amount;
         return succeed(source, shops.lang().chat(amount == 1 ? "commands.token.one" : "commands.token.many",
                 "amount", String.valueOf(amount)), amount);
     }
@@ -450,6 +452,24 @@ final class StallCommands implements CommandExecutor, TabCompleter
         return offers.size();
     }
 
+    private static int rename(CommandSender source, PaperShops shops, String name) {
+        if (!(executor(source) instanceof Player player)) return 0;
+        var shop = targetShop(player, shops).orElse(null);
+        if (shop == null || !shops.mayManage(player, shop)) {
+            BukkitItems.send(player, "&cLook at a shop you manage.");
+            return 0;
+        }
+        try {
+            shop.customize(shop.appearance().rename(name.equals("-") ? "" : name));
+            shops.edited(shop);
+            BukkitItems.send(player, "&aShop renamed to " + shop.title());
+            return 1;
+        } catch (IllegalArgumentException bad) {
+            BukkitItems.send(player, "&cUse up to 32 plain characters.");
+            return 0;
+        }
+    }
+
     private static int remove(CommandSender source, PaperShops shops)
     {
         StallLang lang = shops.lang();
@@ -481,7 +501,7 @@ final class StallCommands implements CommandExecutor, TabCompleter
         {
             message += switch (token)
             {
-                case NONE, DROPPED -> "";
+                case NONE -> "";
                 case GIVEN -> own
                         ? lang.text("commands.remove.token-own-inventory")
                         : lang.text("commands.remove.token-other-inventory");
@@ -499,6 +519,7 @@ final class StallCommands implements CommandExecutor, TabCompleter
             return fail(source, lang.chat("commands.players-only"));
         }
         int owed = shops.reclaimTokens(player);
+        if (owed == 0 && shops.tokensOwed(player.getUniqueId()) > 0) return 0;
         if (owed == 0)
         {
             return fail(source, lang.chat("commands.reclaim.none"));
@@ -572,26 +593,31 @@ final class StallCommands implements CommandExecutor, TabCompleter
         };
     }
 
-    private int give(CommandSender source, String name, int amount)
+    private int give(CommandSender source, String name, int amount, String event)
     {
         StallLang lang = shops.lang();
         Player target = Bukkit.getPlayerExact(name);
-        if (target == null)
-        {
-            return fail(source, lang.chat("commands.player-offline", "player", name));
+        UUID id;
+        if (target != null) id = target.getUniqueId();
+        else {
+            try { id = UUID.fromString(name); }
+            catch (IllegalArgumentException ignored) {
+                OfflinePlayer known = Bukkit.getOfflinePlayer(name);
+                if (!known.hasPlayedBefore()) return fail(source, lang.chat("commands.player-not-found", "player", name));
+                id = known.getUniqueId();
+            }
         }
-        shops.scheduler().entity(target, () ->
-        {
-            if (!target.isOnline()) return;
-            StallLang currentLang = shops.lang();
-            shops.giveTokens(target, amount);
-            String tokens = currentLang.text(amount == 1 ? "commands.give.token-one" : "commands.give.token-many",
-                    "amount", String.valueOf(amount));
-            BukkitItems.send(target, currentLang.chat("commands.give.received",
-                    "tokens", tokens, "amount", String.valueOf(amount)));
-            succeed(source, currentLang.chat("commands.give.sent",
-                    "player", target.getName(), "tokens", tokens, "amount", String.valueOf(amount)), amount);
+        try {
+            if (!shops.grant(id,amount,event)) return succeed(source,lang.chat("commands.give.already"),amount);
+        } catch (IllegalArgumentException invalid) {
+            return fail(source,lang.chat("commands.give.invalid-id"));
+        }
+        if (target != null) shops.scheduler().entity(target, () -> {
+            if (!target.isOnline() || shops.deliver(target, amount) != amount) return;
+            String tokens = lang.text(amount == 1 ? "commands.give.token-one" : "commands.give.token-many", "amount", String.valueOf(amount));
+            BukkitItems.send(target, lang.chat("commands.give.received", "tokens", tokens, "amount", String.valueOf(amount)));
         });
+        succeed(source, lang.chat("commands.give.awarded", "player", name, "amount", String.valueOf(amount)), amount);
         return amount;
     }
 

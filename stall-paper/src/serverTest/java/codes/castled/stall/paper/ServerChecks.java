@@ -135,7 +135,7 @@ public final class ServerChecks
         PaperShops shops = (PaperShops) field.get(plugin);
         checkCodec(plugin);
         checkCommands(shops);
-        if (!FoliaSupport.PRESENT) checkShop(shops);
+        if (!FoliaSupport.PRESENT) { checkShop(shops); checkTokenWallet(shops); }
         if (!FoliaSupport.PRESENT) checkMessages(shops);
         if (!FoliaSupport.PRESENT) checkSignCreation(shops);
         if (!FoliaSupport.PRESENT)
@@ -360,6 +360,44 @@ public final class ServerChecks
         check(commands.onTabComplete(admin, null, "stall", new String[]{"ad"}).equals(List.of("admin")), "tab prefix failed");
     }
 
+    private static void checkTokenWallet(PaperShops shops)
+    {
+        var id = UUID.randomUUID();
+        var world = Bukkit.getWorlds().getFirst();
+        var carrier = world.spawn(new org.bukkit.Location(world, .5,82,.5), ArmorStand.class);
+        var storage = Bukkit.createInventory(null,36);
+        for (int i=0;i<36;i++) storage.setItem(i,new ItemStack(Material.STONE,64));
+        var messages = new java.util.ArrayList<String>();
+        var inv = proxy(PlayerInventory.class,(method,args) -> switch(method) {
+            case "getItem" -> storage.getItem((int)args[0]);
+            case "setItem" -> { storage.setItem((int)args[0],(ItemStack)args[1]); yield null; }
+            case "getMaxStackSize" -> 64;
+            default -> throw new UnsupportedOperationException(method);
+        });
+        var player = proxy(Player.class,(method,args) -> switch(method) {
+            case "getUniqueId" -> id;
+            case "getInventory" -> inv;
+            case "isOnline" -> true;
+            case "isDead" -> false;
+            case "getPersistentDataContainer" -> carrier.getPersistentDataContainer();
+            case "sendMessage" -> { messages.add((String)args[0]); yield null; }
+            case "updateInventory" -> null;
+            default -> throw new UnsupportedOperationException(method);
+        });
+        try {
+            check(shops.grant(id,12,"promotion.one"),"initial reward");
+            check(!shops.grant(id,12,"promotion.one"),"promotion replay");
+            check(shops.reclaimTokens(player)==0 && shops.pending(player)==12, "full inventory");
+            check(messages.stream().anyMatch(m -> m.contains("/stall reclaim")), "missing pending reminder");
+            storage.setItem(5,shops.createToken(60));
+            check(shops.reclaimTokens(player)==4 && shops.pending(player)==8,"partial delivery");
+            check(storage.getItem(5).getAmount()==64,"merged token stack");
+            storage.clear(8);
+            check(shops.reclaimTokens(player)==8 && shops.reclaimTokens(player)==0,"repeat delivery");
+            check(storage.getItem(8).getAmount()==8 && shops.pending(player)==0,"final receipt");
+        } finally { carrier.remove(); }
+    }
+
     private static void checkShop(PaperShops shops)
     {
         World world = Bukkit.getWorlds().getFirst();
@@ -376,15 +414,16 @@ public final class ServerChecks
             case "setItem" -> { storage.setItem((int) args[0], (ItemStack) args[1]); yield null; }
             default -> throw new UnsupportedOperationException("inventory: " + method);
         });
+        var usePermission = new java.util.concurrent.atomic.AtomicBoolean(false);
         Player buyer = proxy(Player.class, (method, args) -> switch (method)
         {
             case "getUniqueId" -> buyerId;
             case "getName" -> "StallTestBuyer";
             case "isOnline" -> true;
             case "getWorld" -> world;
-            case "getEyeLocation" -> block.getLocation().add(0.5, 0.5, 0.5);
+            case "getEyeLocation", "getLocation" -> block.getLocation().add(0.5, 0.5, 0.5);
             case "getInventory" -> inventory;
-            case "hasPermission" -> false;
+            case "hasPermission" -> usePermission.get() && args[0].equals("stall.use");
             case "sendMessage" -> null;
             default -> throw new UnsupportedOperationException("player: " + method);
         });
@@ -404,6 +443,25 @@ public final class ServerChecks
             stock.addItem(new ItemStack(Material.BREAD, 32), new ItemStack(Material.COAL, 8));
             BuyerMenu menu = new BuyerMenu(shops, buyer, shop);
             check(menu.getInventory().getSize() == 9, "buyer menu has the wrong size");
+            var cases = new PaperCases(shops);
+            cases.tick(20,List.of(buyer));
+            var visible = world.getEntitiesByClass(org.bukkit.entity.Display.class).stream()
+                    .filter(e -> e.getScoreboardTags().contains("stall.showcase")).toList();
+            check(visible.size()==3 && visible.stream().noneMatch(org.bukkit.entity.Entity::isPersistent),
+                    "the glass, item and title must be transient");
+            cases.tick(25,List.of(buyer));
+            check(visible.stream().allMatch(org.bukkit.entity.Entity::isValid), "case recreated on an idle tick");
+            cases.tick(30,List.of());
+            check(visible.stream().noneMatch(org.bukkit.entity.Entity::isValid), "case survived last viewer leaving");
+            var summary = new Dashboard(shops,buyer,shop,true);
+            check(summary.getInventory().getItem(9).getType()==Material.BREAD,"stock preview");
+            var dashboard = new Dashboard(shops, buyer, shop);
+            check(dashboard.getInventory().getItem(22).getType() == Material.BREAD, "showcase preview");
+            check(dashboard.getInventory().getSize() == 45 && dashboard.getInventory().getItem(10) != null, "missing dashboard controls");
+            shops.buy(menu, offer.id());
+            check(count(storage, Material.BREAD) == 0, "a buyer without stall.use could purchase");
+            usePermission.set(true);
+            for (int tick = 0; tick < 5; tick++) shops.tick();
             shops.buy(menu, offer.id());
             check(count(storage, Material.BREAD) == 16 && count(storage, Material.COAL) == 4, "buyer did not receive both rewards");
             check(count(stock, Material.EMERALD) == 1 && count(stock, Material.GOLD_INGOT) == 2, "shop did not receive both payments");
@@ -582,7 +640,7 @@ public final class ServerChecks
             case "getEyeLocation", "getLocation" -> near.getLocation().add(0.5, 0.5, 0.5);
             case "getInventory" -> inventory;
             case "getGameMode" -> org.bukkit.GameMode.SURVIVAL;
-            case "hasPermission" -> false;
+            case "hasPermission" -> args[0].equals("stall.use");
             case "sendMessage" -> { messages.add((String) args[0]); yield null; }
             default -> throw new UnsupportedOperationException("player: " + method);
         });
@@ -606,7 +664,7 @@ public final class ServerChecks
             case "getWorld" -> world;
             case "getEyeLocation", "getLocation" -> near.getLocation().add(0.5, 0.5, 0.5);
             case "getInventory" -> inventory;
-            case "hasPermission" -> permitted;
+            case "hasPermission" -> permitted || args[0].equals("stall.use");
             case "getGameMode" -> org.bukkit.GameMode.SURVIVAL;
             case "isSneaking" -> false;
             case "sendMessage" -> null;

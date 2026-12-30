@@ -64,6 +64,8 @@ final class FabricSignViews
                 {
                     VirtualPlacement placed = virtualSign(player, level, world, anchor);
                     if (placed == null) continue;
+                    if (placed.location().y()>anchor.y() && shops.presentation.enabled() && shop.appearance().glass()
+                            && shop.offers().stream().anyMatch(o -> !o.rewards().isEmpty())) continue;
                     location = placed.location();
                     pos = placed.pos();
                     displayedState = placed.state();

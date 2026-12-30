@@ -31,6 +31,12 @@ public final class Shop<I>
     private volatile List<Offer<I>> offers = List.of();
     private volatile List<String> preservedOffers = List.of();
     private volatile int revision;
+    private volatile Appearance appearance = Appearance.DEFAULT;
+    public Appearance appearance() { return appearance; }
+    public String title() { return appearance.name().isEmpty() ? ownerName + "'s shop" : appearance.name(); }
+    public synchronized void customize(Appearance next) {
+        if (!appearance.equals(next)) { appearance = Objects.requireNonNull(next); revision++; }
+    }
     /** Every shop saved before chests is a barrel. */
     private volatile String container = ShopContainers.BARREL;
     private volatile boolean largeStock;

@@ -16,7 +16,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.function.Function;
 
 /** 26.4 builds separate parse and suggestion trees and requires Minecraft's serializable wrappers. */
-final class CommandArguments
+public final class CommandArguments
 {
     private static final String ARGUMENTS = "net.minecraft.commands.arguments.";
     private static final String SUGGESTIONS = "net.minecraft.commands.suggestions.";
@@ -38,7 +38,7 @@ final class CommandArguments
     }
 
     @SuppressWarnings("unchecked")
-    static ArgumentType<String> word()
+    public static ArgumentType<String> word()
     {
         if (!SPLIT_TREES) return StringArgumentType.word();
         try
@@ -52,7 +52,17 @@ final class CommandArguments
     }
 
     @SuppressWarnings("unchecked")
-    static ArgumentType<Integer> integer(int min, int max)
+    static ArgumentType<String> greedyString() {
+        if (!SPLIT_TREES) return StringArgumentType.greedyString();
+        try {
+            return (ArgumentType<String>) Class.forName(ARGUMENTS + "StringArgument").getMethod("greedyString").invoke(null);
+        } catch (ReflectiveOperationException e) {
+            throw new IllegalStateException("Could not register name argument", e);
+        }
+    }
+
+    @SuppressWarnings("unchecked")
+    public static ArgumentType<Integer> integer(int min, int max)
     {
         if (!SPLIT_TREES) return IntegerArgumentType.integer(min, max);
         try

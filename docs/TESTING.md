@@ -1,5 +1,39 @@
 # Testing Stall
 
+## 1.1.0-dev.1 • 30 December 2026
+
+Use Java 25. The offline option requires primed dependency caches. Never put probe builds in a real server's plugins or mods directory. Probes change blocks, balances and inventories.
+
+```sh
+./gradlew --offline --max-workers=4 build :stall-fabric:probeJar :stall-paper:serverTestArtifacts
+```
+
+The development run passed 132 shared tests, 15 Fabric tests and 7 banking tests, with no skipped cases. The separate Allium build passed the 3 NativeSettlementTest cases. The banking suite exercises a race for the last item, reused card IDs, a lost response from the economy provider, restarts at both inventory writes, stale world saves, stock and price changes and insufficient funds. Token tests cover overlapping grants and claims, partial capacity, both player and ledger save orders and failed receipts.
+
+### Server observations
+
+* Sugarcane Paper aa29342 and Canvas a284114, both 26.4.1, logged `STALL_SERVER_CHECKS_PASS`. The server harness uses the platform inventory and persistent data with a simulated player. A full inventory held 12 rewards pending. A stack of 60 accepted four. The final eight were delivered once after space was freed. Retrying the grant ID did not add credit.
+* The base Fabric reward rehearsal used a connected protocol client. A full inventory held 12 pending with no item drop. After collection and logout, an offline grant of four survived restart. Two reclaim attempts ended with 16 tokens, 16 cumulative credits and nothing pending.
+* Dedicated Fabric 26.4 with Loader 0.20.1, Fabric API 0.169.3+26.4 and Allium 1.0.7-dev.1 ran the checkout below with two connected protocol clients. The projected owner control accepted a swap-hands action and the projected buyer traded one emerald for two diamonds only on the second click. The probe checked cart controls, stock and account balances on the server. This does not assess visual polish, usability at different FOVs, translation proxies or performance under load.
+
+### Repeat the Fabric integration test
+
+1. Start with an empty disposable server with `level-name=world`. Follow [the addon setup](BANKING.md) and enable `menu=TEXT_DISPLAY`. Add `stall-fabric/build/probe/Stall-Fabric-1.1.0-dev.1-test-only.jar` and start Java with `-Dstall.probe=true`. Only in a network namespace isolated from other machines, use offline login and `require-online-mode=false`. Keep a vanilla superflat overworld and allow the two clients to remain stationary.
+2. Connect OwnerProbe and BuyerProbe. Run the following console commands and wait for both clients to acknowledge the positions.
+
+```text
+fill -2 79 -2 3 79 4 stone
+tp OwnerProbe 0.5 80 0.5 0 30
+tp BuyerProbe 1.5 80 0.5 26 30
+```
+
+3. Each named step below invokes [TestMarket](../stall-fabric/src/probe/java/codes/castled/stall/fabric/TestMarket.java). Delete the previous `probe-ok`, write the step name to a temporary file in the server directory, then rename it to `probe-step`. Wait for `probe-ok`. Stop on `probe-failed` or a timeout. Run `create`, wait two seconds, run `select`, wait 0.65 seconds and run `close`. The assertions check the two-step barter, reset the test stock and check the owner action.
+4. Have OwnerProbe use `/stallbank type`, `/stallbank price 1 250` and `/stallbank price 2 375`. BuyerProbe uses `/stallbank card`. Run a fresh `cart` before each of `invalid-card`, `full`, `sold-out`, `insufficient` and `changed-price`. For the last case, set offer 2 to 475 after opening the cart, then restore 375 after the refusal. Check for zero goods and no transfer in each case.
+5. Run `cart` then `reader`. BuyerProbe runs `/stallbank reclaim`. Run `verified`. A second tap must have no effect. Expected buyer balance 91.25, owner balance 8.75, buyer goods four diamonds and three gold ingots, remaining barrel stock 16 and 12.
+6. Stop cleanly. On a fresh copy of this disposable instance, change only the completed order's phase to `PREPARED` in `world/stall-banking/`. Leave Allium's receipt, player data and barrel intact. Restart, reconnect and reposition both clients. Repeat the reclaim and `verified` step. The recovery run passed with the same goods and balances and a single completed order. This simulates a stale journal after a successful transfer. Do not modify a live order to force payment or recovery.
+
+Before public use, check the actual glass, item scale, stock labels, preview, click targets, disconnect cleanup and claim access with rendered clients at narrow and wide aspect ratios. Repeat full-stack tests with the intended server mods, physical storage, normal authentication and backup process.
+
 ## Stall 1.0.6 compatibility checks
 
 Use Java 25 and a separate test world per server. The following checks passed.

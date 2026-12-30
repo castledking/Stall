@@ -44,6 +44,23 @@ class ShopPersistenceTest
     };
 
     @Test
+    void migrateAndRetryRankRewardAcrossRestart() throws IOException {
+        UUID id = UUID.randomUUID();
+        Files.writeString(directory.resolve("returns.json"), "{\"schema\":2,\"owed\":{\""+id+"\":4}}");
+        var first = new TokenReturns();
+        load(new ShopRegistry<>(), first);
+        try (var store=store()) {
+            assertTrue(first.grant(id, 3, "rank.gold-42", () -> store.saveReturns(first)));
+        }
+        var after = new TokenReturns();
+        load(new ShopRegistry<>(), after);
+        assertFalse(after.grant(id, 3, "rank.gold-42", () -> { throw new AssertionError(); }));
+        assertEquals(7, after.reconcile(id,0));
+        org.junit.jupiter.api.Assertions.assertThrows(IllegalArgumentException.class,
+                () -> after.grant(id,5,"rank.gold-42",() -> {}));
+    }
+
+    @Test
     void savedShopsAndOwedTokensComeBack()
     {
         Shop<Item> first = shop(0);

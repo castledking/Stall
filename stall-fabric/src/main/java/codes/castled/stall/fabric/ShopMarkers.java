@@ -15,6 +15,10 @@ import net.minecraft.world.level.block.entity.BlockEntity;
  */
 final class ShopMarkers
 {
+    static final AttachmentType<Long> RECEIPT = AttachmentRegistry.create(
+            Identifier.fromNamespaceAndPath(StallFabric.MOD_ID, "tokens_received"),
+            builder -> builder.persistent(Codec.LONG).copyOnDeath());
+
     static final AttachmentType<String> SHOP = AttachmentRegistry.create(
             Identifier.fromNamespaceAndPath(StallFabric.MOD_ID, "shop"),
             builder -> builder.persistent(Codec.STRING));

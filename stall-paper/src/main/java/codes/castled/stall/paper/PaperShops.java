@@ -9,6 +9,7 @@ import codes.castled.stall.paper.custom.CustomBlocks;
 import codes.castled.stall.shop.PlayerOverrides;
 import codes.castled.stall.shop.PlayerSettings;
 import codes.castled.stall.shop.Shop;
+import codes.castled.stall.menu.Management;
 import codes.castled.stall.shop.ShopAnchor;
 import codes.castled.stall.shop.ShopLimits;
 import codes.castled.stall.shop.ShopLocation;
@@ -16,6 +17,7 @@ import codes.castled.stall.shop.StallSigns;
 import codes.castled.stall.shop.ShopRegistry;
 import codes.castled.stall.shop.ShopViewers;
 import codes.castled.stall.shop.TokenReturns;
+import codes.castled.stall.shop.TokenWallet;
 import codes.castled.stall.shop.Tokens;
 import codes.castled.stall.store.ShopPersistence;
 import codes.castled.stall.store.StoreLog;
@@ -68,6 +70,7 @@ final class PaperShops
 
     private final Plugin plugin;
     private final StallSigns signs = new StallSigns();
+    private final PaperCases cases = new PaperCases(this);
     private final PaperSignViews signViews = new PaperSignViews(this);
 
     private final ShopRegistry<ItemStack> registry = new ShopRegistry<>();
@@ -76,6 +79,7 @@ final class PaperShops
     private final ClickThrottle throttle = new ClickThrottle(BUY_COOLDOWN_TICKS);
     private final ClickThrottle tokenHints = new ClickThrottle(TOKEN_HINT_COOLDOWN_TICKS);
     private final ShopViewers<StallMenu> viewers = new ShopViewers<>();
+    volatile codes.castled.stall.menu.Presentation presentation = codes.castled.stall.menu.Presentation.DEFAULT;
     private final TokenReturns tokenReturns = new TokenReturns();
     private final Set<UUID> buyerPreview = ConcurrentHashMap.newKeySet();
     /** Large barrels' 54-slot stock views, by viewer. */
@@ -110,6 +114,7 @@ final class PaperShops
     {
         Path folder = plugin.getDataFolder().toPath();
         StoreLog log = storeLog();
+        this.presentation = codes.castled.stall.menu.Presentation.load(folder);
         this.config = StallConfig.load(folder, log);
         this.lang = StallLang.load(folder, log);
         refreshOpenMenus();
@@ -191,12 +196,12 @@ final class PaperShops
             // A replacement barrel doesn't hold the old one's extra slots, just as it doesn't hold its items.
             extraStock.forget(shop.id());
         }
-        if (status != ShopAnchor.Status.ORPHANED || !registry.remove(shop)) return;
+        if (status != ShopAnchor.Status.ORPHANED || !registry.isCurrent(shop)) return;
         if (extraStock != null) extraStock.forget(shop.id());
         closeStockViews(shop);
         synchronized (tokenReturns)
         {
-            tokenReturns.refund(shop);
+            if (!tokenReturns.retire(shop, this::saveReturns) || !registry.remove(shop)) return;
             if (persistence != null) persistence.archiveShop(shop, tokenReturns, "container missing or owned by another shop");
         }
         viewers.of(shop.id()).forEach(this::close);
@@ -208,7 +213,7 @@ final class PaperShops
     void tick()
     {
         long tick = currentTick.incrementAndGet();
-        if (tick % 5 == 0) closeInvalidMenus();
+        if (tick % 5 == 0) { closeInvalidMenus(); cases.tick(tick); }
         if (tick % Math.min(StallSigns.UPDATE_TICKS, config.signScrollStepTicks()) == 0) signViews.tick(tick);
         if (tick % config.menuRefreshTicks() == 0) refreshOpenMenus();
         if (tick % 200 == 0) sweep();
@@ -251,6 +256,7 @@ final class PaperShops
     /** Writes every change still waiting. Runs on disable. */
     void stopStorage()
     {
+        cases.clear();
         flushAllExtraStock();
         if (customStock != null)
         {
@@ -285,10 +291,8 @@ final class PaperShops
 
     private void saveReturns()
     {
-        if (persistence != null)
-        {
-            persistence.saveReturns(tokenReturns);
-        }
+        if (persistence == null) throw new IllegalStateException("Token storage unavailable");
+        persistence.saveReturns(tokenReturns);
     }
 
     // --- Markers ------------------------------------------------------------------------------------
@@ -360,24 +364,6 @@ final class PaperShops
     OfferEditor<ItemStack> editor()
     {
         return editor;
-    }
-
-    int tokensOwed(UUID player)
-    {
-        return tokenReturns.owed(player);
-    }
-
-    /** Hands {@code player} every token they're owed; returns how many. */
-    int reclaimTokens(Player player)
-    {
-        int owed;
-        synchronized (tokenReturns)
-        {
-            owed = tokenReturns.claim(player.getUniqueId());
-            if (owed > 0) saveReturns();
-        }
-        if (owed > 0) giveTokens(player, owed);
-        return owed;
     }
 
     static ShopLocation locate(Block block)
@@ -732,8 +718,6 @@ final class PaperShops
     {
         /** The shop was made without using up a token, so there was none to give back. */
         NONE,
-        /** Dropped where the barrel was, because the owner broke it. */
-        DROPPED,
         /** Put in the owner's inventory. */
         GIVEN,
         /** Kept for the owner to collect with {@code /stall reclaim}, because they're offline. */
@@ -741,8 +725,7 @@ final class PaperShops
     }
 
     /**
-     * Removes {@code shop} and hands its token back to the owner: dropped where the barrel was if the
-     * owner broke it, otherwise into their inventory, or kept for {@code /stall reclaim} if they're offline.
+     * Commits the refund and shop tombstone before deleting the shop.
      *
      * @param actor who removed the shop, or {@code null} if nobody did
      * @param broken the block the actor broke, or {@code null} if the shop was removed with a command
@@ -750,7 +733,9 @@ final class PaperShops
     TokenReturn remove(Shop<ItemStack> shop, Player actor, Block broken)
     {
         if (actor != null && !canAccess(actor, shop)) return TokenReturn.NONE;
+        if (!registry.isCurrent(shop) || !tokenReturns.retire(shop, this::saveReturns)) return TokenReturn.NONE;
         if (!registry.remove(shop)) return TokenReturn.NONE;
+        cases.remove(shop.id());
         if (persistence != null)
         {
             persistence.deleteShop(shop);
@@ -770,47 +755,24 @@ final class PaperShops
             return TokenReturn.NONE;
         }
         boolean byOwner = actor != null && shop.isOwner(actor.getUniqueId());
-        if (broken != null && byOwner)
-        {
-            broken.getWorld().dropItemNaturally(broken.getLocation().add(0.5, 0.5, 0.5), createToken(1));
-            return TokenReturn.DROPPED;
-        }
         Player owner = Bukkit.getPlayer(shop.owner());
-        if (owner == null)
-        {
-            synchronized (tokenReturns)
-            {
-                tokenReturns.add(shop.owner(), 1);
-                saveReturns();
-            }
-            return TokenReturn.OWED;
-        }
-        if (!FoliaSupport.owns(owner))
-        {
-            synchronized (tokenReturns)
-            {
-                tokenReturns.add(shop.owner(), 1);
-                saveReturns();
-            }
-            scheduler.entity(owner, () ->
-            {
-                if (!owner.isOnline()) return;
-                synchronized (tokenReturns)
-                {
-                    if (!tokenReturns.claimOne(shop.owner())) return;
-                    saveReturns();
+        if (owner == null) return TokenReturn.OWED;
+        if (!FoliaSupport.owns(owner)) {
+            scheduler.entity(owner, () -> {
+                if (owner.isOnline()) {
+                    int n = deliver(owner, 1);
+                    BukkitItems.send(owner, lang.chat(n == 1 ? "shops.removed-notify" : "shops.removed-pending",
+                            "location", shop.location().toString()));
                 }
-                give(owner, createToken(1));
-                BukkitItems.send(owner, lang.chat("shops.removed-notify", "location", shop.location().toString()));
             });
             return TokenReturn.OWED;
         }
-        give(owner, createToken(1));
+        int inserted = deliver(owner, 1);
         if (!byOwner)
         {
-            BukkitItems.send(owner, lang.chat("shops.removed-at-notify", "location", shop.location().toString()));
+            BukkitItems.send(owner, lang.chat(inserted == 1 ? "shops.removed-at-notify" : "shops.removed-pending", "location", shop.location().toString()));
         }
-        return TokenReturn.GIVEN;
+        return inserted == 1 ? TokenReturn.GIVEN : TokenReturn.OWED;
     }
 
     ItemStack createToken(int count)
@@ -818,36 +780,112 @@ final class PaperShops
         return PaperTokens.create(count, config, lang);
     }
 
-    /** Gives {@code count} tokens, a stack at a time. */
-    void giveTokens(Player player, int count)
-    {
-        for (int left = count; left > 0; left -= Tokens.MAX_PER_COMMAND)
-        {
-            give(player, createToken(Math.min(left, Tokens.MAX_PER_COMMAND)));
-        }
+    int tokensOwed(UUID id) { return tokenReturns.owed(id); }
+
+    boolean grant(UUID id, int count, String event) {
+        return tokenReturns.grant(id,count,event,this::saveReturns);
     }
 
-    /** Puts {@code stack} in the player's inventory, dropping what doesn't fit at their feet. */
-    static void give(Player player, ItemStack stack)
-    {
-        for (ItemStack leftover : player.getInventory().addItem(stack).values())
-        {
-            player.getWorld().dropItemNaturally(player.getLocation(), leftover);
-        }
+    void award(UUID id, int count) {
+        tokenReturns.award(id, count, this::saveReturns);
+    }
+
+    int giveTokens(Player player, int count) {
+        award(player.getUniqueId(), count);
+        return deliver(player, count);
+    }
+
+    int pending(Player player) {
+        return tokenReturns.reconcile(player.getUniqueId(), wallet(player).receipt());
+    }
+
+    int reclaimTokens(Player player) { return deliver(player, Integer.MAX_VALUE); }
+
+    int deliver(Player player, int limit) {
+        TokenWallet<ItemStack> wallet = wallet(player);
+        int given = tokenReturns.deliver(player.getUniqueId(), wallet, limit, this::saveReturns);
+        int pending = tokensOwed(player.getUniqueId());
+        if (pending > 0) BukkitItems.send(player, lang.chat("commands.reclaim.pending", "count", String.valueOf(pending)));
+        if (given > 0) player.updateInventory();
+        return given;
+    }
+
+    private TokenWallet<ItemStack> wallet(Player player) {
+        ItemStack token = createToken(1);
+        return new TokenWallet<>() {
+            protected ItemStack item(int slot) { return player.getInventory().getItem(slot); }
+            protected void set(int slot, ItemStack stack) { player.getInventory().setItem(slot, stack); }
+            protected int maximum() { return Math.min(token.getMaxStackSize(), player.getInventory().getMaxStackSize()); }
+            private final org.bukkit.NamespacedKey key = org.bukkit.NamespacedKey.fromString("stall:tokens_received");
+            public long receipt() { return player.getPersistentDataContainer().getOrDefault(key, org.bukkit.persistence.PersistentDataType.LONG, 0L); }
+            protected void record(long n) { player.getPersistentDataContainer().set(key, org.bukkit.persistence.PersistentDataType.LONG, n); }
+            protected boolean available() { return player.isOnline() && !player.isDead() && FoliaSupport.owns(player); }
+            protected int count(ItemStack item) { return item == null || item.getType().isAir() ? 0 : item.getAmount(); }
+            protected boolean matches(ItemStack item) { return token.isSimilar(item); }
+            protected ItemStack stack(int n) { ItemStack copy = token.clone(); copy.setAmount(n); return copy; }
+        };
     }
 
     // --- Menus --------------------------------------------------------------------------------------
 
-    void openBuyerMenu(Player player, Shop<ItemStack> shop)
-    {
+    boolean mayManage(Player player, Shop<ItemStack> shop) {
+        if (!canAccess(player, shop) || !isActive(shop) || !player.isOnline()
+                || !(shop.isOwner(player.getUniqueId()) || player.hasPermission("stall.admin"))) return false;
+        var pos = shop.location();
+        return player.getEyeLocation().distanceSquared(new org.bukkit.Location(player.getWorld(),
+                pos.x()+0.5, pos.y()+0.5, pos.z()+0.5)) <= MAX_DISTANCE_SQUARED;
+    }
+    private boolean customize(Player p) {
+        return presentation.customize() && p.hasPermission("stall.display");
+    }
+    List<Management.Control> controls(Player player, Shop<ItemStack> shop) {
+        return Management.controls(shop, customize(player));
+    }
+    void openBuyerMenu(Player player, Shop<ItemStack> shop) {
         if (!canAccess(player, shop)) return;
+        if (!shop.appearance().open() || !shop.appearance().type().equals("trade")) {
+            BukkitItems.send(player, "&eThis shop is currently unavailable.");
+            return;
+        }
         open(player, new BuyerMenu(this, player, shop));
     }
+    void openOwnerMenu(Player player, Shop<ItemStack> shop) {
+        if (mayManage(player, shop)) open(player, new Dashboard(this, player, shop));
+    }
 
-    void openOwnerMenu(Player player, Shop<ItemStack> shop)
-    {
-        if (!canAccess(player, shop)) return;
-        open(player, new OwnerMenu(this, player, shop));
+    void dashboardClick(Dashboard menu, String action, int revision) {
+        scheduler.laterEntity(menu.viewer(), () -> {
+            if (menu.viewer().getOpenInventory().getTopInventory() != menu.getInventory() || menu.shop().revision() != revision) return;
+            manage(menu.viewer(), menu.shop(), action);
+        });
+    }
+
+    void manage(Player player, Shop<ItemStack> shop, String action) {
+        if (!mayManage(player, shop)) return;
+        if (!action.equals("restock") && !action.equals("dashboard")
+                && controls(player, shop).stream().noneMatch(c -> c.action().equals(action))) return;
+        var a = shop.appearance();
+        switch (action) {
+            case "status" -> shop.customize(a.toggle());
+            case "glass" -> shop.customize(a.showcase());
+            case "speed" -> shop.customize(a.speed());
+            case "offers" -> { open(player, new OwnerMenu(this, player, shop)); return; }
+            case "preview" -> {
+                if (a.type().equals("trade")) open(player, new BuyerMenu(this, player, shop));
+                else openBuyerMenu(player, shop);
+                return;
+            }
+            case "stock", "dashboard" -> { open(player,new Dashboard(this,player,shop,action.equals("stock"))); return; }
+            case "rename", "restock" -> {
+                player.closeInventory();
+                BukkitItems.send(player, action.equals("restock")
+                        ? "&bRight-click your container without sneaking to restock it."
+                        : "&bLook at your shop and use /stall rename <name> or /stall rename - to reset.");
+                return;
+            }
+            default -> { return; }
+        }
+        edited(shop);
     }
 
     private void open(Player player, StallMenu menu)
@@ -873,6 +911,7 @@ final class PaperShops
     {
         Shop<ItemStack> shop = menu.shop();
         Player player = menu.viewer();
+        if (!(menu instanceof BuyerMenu) && !mayManage(player, shop)) return false;
         if (!canAccess(player, shop) || stock(shop).isEmpty() || !isActive(shop))
         {
             return false;
@@ -1011,6 +1050,7 @@ final class PaperShops
             return;
         }
         Shop<ItemStack> shop = menu.shop();
+        if (!player.hasPermission("stall.use") || !shop.appearance().open() || !shop.appearance().type().equals("trade")) return;
         // Closing an inventory inside its own click event is unsafe; closeInvalidMenus closes it shortly.
         if (!stillValid(menu))
         {
@@ -1303,6 +1343,7 @@ final class PaperShops
     /** Writes back the extra slots of every large barrel in a chunk that is unloading. */
     void chunkUnloading(World world, int x, int z)
     {
+        registry.inChunk(world.getKey().toString(), x,z).forEach(shop -> cases.remove(shop.id()));
         if (extraStock != null)
         {
             extraStock.unload(registry.inChunk(world.getKey().toString(), x, z), this::block);

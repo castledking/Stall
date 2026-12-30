@@ -12,6 +12,9 @@ commands:
     description: Create and manage player shops.
     usage: /stall
 permissions:
+  stall.display:
+    description: Customize the shop showcase
+    default: true
   stall.use:
     description: Open shops and buy from them.
     default: true

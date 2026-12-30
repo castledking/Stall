@@ -48,7 +48,7 @@ import java.util.UUID;
 public final class ShopCodec<I>
 {
     /** The newest version of the format, read and written. Files from a newer version are left alone. */
-    public static final int SCHEMA = 3;
+    public static final int SCHEMA = 4;
     private static final int CONTAINER_SCHEMA = 2;
 
     /** The version Stall 1.0.0 reads: a barrel, and at most two items on each side of an offer. */
@@ -68,6 +68,14 @@ public final class ShopCodec<I>
         json.addProperty("id", shop.id().toString());
         json.addProperty("owner", shop.owner().toString());
         json.addProperty("ownerName", shop.ownerName());
+        if (!shop.appearance().equals(codes.castled.stall.shop.Appearance.DEFAULT)) {
+            var a = shop.appearance();
+            json.addProperty("shopName", a.name());
+            json.addProperty("glass", a.glass());
+            json.addProperty("sales", a.open());
+            json.addProperty("period", a.period());
+            json.addProperty("shopType", a.type());
+        }
 
         ShopLocation location = shop.location();
         JsonObject place = new JsonObject();
@@ -114,7 +122,8 @@ public final class ShopCodec<I>
         boolean needsNewer = !ShopContainers.BARREL.equals(shop.container()) || shop.largeStock()
                 || shop.offers().stream().anyMatch(offer -> offer.rewards().get(OfferSlots.REWARD_SLOTS - 1) != null)
                 || shop.preservedOffers().stream().anyMatch(ShopCodec::hasThirdReward);
-        if (shop.sign().isPresent()) return SCHEMA;
+        if (!shop.appearance().equals(codes.castled.stall.shop.Appearance.DEFAULT)) return SCHEMA;
+        if (shop.sign().isPresent()) return 3;
         return needsNewer ? CONTAINER_SCHEMA : FIRST_SCHEMA;
     }
 
@@ -160,7 +169,10 @@ public final class ShopCodec<I>
                     location,
                     json.get("tokenConsumed").getAsBoolean(),
                     Instant.parse(json.get("created").getAsString()));
-            JsonObject sign = schema >= SCHEMA ? json.getAsJsonObject("sign") : null;
+            if (schema >= 4) shop.customize(new codes.castled.stall.shop.Appearance(
+                    json.get("shopName").getAsString(), json.get("glass").getAsBoolean(),
+                    json.get("sales").getAsBoolean(), json.get("period").getAsInt(), json.get("shopType").getAsString()));
+            JsonObject sign = schema >= 3 ? json.getAsJsonObject("sign") : null;
             if (sign != null)
             {
                 shop.setSign(new ShopLocation(location.world(), sign.get("x").getAsInt(),

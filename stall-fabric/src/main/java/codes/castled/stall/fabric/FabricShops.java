@@ -7,12 +7,15 @@ import codes.castled.stall.offer.Offer;
 import codes.castled.stall.shop.PlayerOverrides;
 import codes.castled.stall.shop.PlayerSettings;
 import codes.castled.stall.shop.Shop;
+import codes.castled.stall.menu.Management;
+import codes.castled.stall.menu.MarketExtension;
 import codes.castled.stall.shop.ShopAnchor;
 import codes.castled.stall.shop.ShopLocation;
 import codes.castled.stall.shop.StallSigns;
 import codes.castled.stall.shop.ShopRegistry;
 import codes.castled.stall.shop.ShopViewers;
 import codes.castled.stall.shop.TokenReturns;
+import codes.castled.stall.shop.TokenWallet;
 import codes.castled.stall.shop.Tokens;
 import codes.castled.stall.store.ShopPersistence;
 import codes.castled.stall.store.StockCodec;
@@ -68,7 +71,7 @@ import java.util.function.IntFunction;
  * The server's shops and everything that happens to them: making and removing them, opening their menus,
  * checking a menu is still valid, editing offers and carrying out trades. Server thread only.
  */
-final class FabricShops
+final class FabricShops implements StallMarket
 {
     /** Buy clicks closer together than this are taken as an accidental double click. */
     private static final long BUY_COOLDOWN_TICKS = 4;
@@ -84,6 +87,7 @@ final class FabricShops
     private final ClickThrottle throttle = new ClickThrottle(BUY_COOLDOWN_TICKS);
     private final ClickThrottle tokenHints = new ClickThrottle(TOKEN_HINT_COOLDOWN_TICKS);
     private final ShopViewers<StallMenu> viewers = new ShopViewers<>();
+    volatile codes.castled.stall.menu.Presentation presentation = codes.castled.stall.menu.Presentation.DEFAULT;
     private final TokenReturns tokenReturns = new TokenReturns();
     private final Set<UUID> buyerPreview = new HashSet<>();
     private final Queue<Runnable> endOfTick = new ArrayDeque<>();
@@ -178,6 +182,7 @@ final class FabricShops
     {
         Path folder = FabricLoader.getInstance().getConfigDir().resolve("stall");
         StoreLog log = storeLog();
+        this.presentation = codes.castled.stall.menu.Presentation.load(folder);
         this.config = StallConfig.load(folder, log);
         this.lang = StallLang.load(folder, log);
         refreshOpenMenus();
@@ -266,7 +271,7 @@ final class FabricShops
     }
 
     /** The container block at the shop's location, which carries its marker. */
-    Optional<BlockEntity> anchorEntity(Level level, Shop<ItemStack> shop)
+    public Optional<BlockEntity> anchorEntity(Level level, Shop<ItemStack> shop)
     {
         return anchor(level, shop)
                 .filter(pos -> FabricContainers.isSupported(level.getBlockState(pos)))
@@ -388,10 +393,10 @@ final class FabricShops
         BlockEntity blockEntity = container ? level.getBlockEntity(pos) : null;
         ShopAnchor.Status status = ShopAnchor.inspect(true, blockEntity != null,
                 blockEntity != null ? ShopMarkers.marker(blockEntity) : null, shop.id());
-        if (status != ShopAnchor.Status.ORPHANED || !registry.remove(shop)) return;
+        if (status != ShopAnchor.Status.ORPHANED || !registry.isCurrent(shop)) return;
         synchronized (tokenReturns)
         {
-            tokenReturns.refund(shop);
+            if (!tokenReturns.retire(shop, this::saveReturns) || !registry.remove(shop)) return;
             if (persistence != null) persistence.archiveShop(shop, tokenReturns, "container missing or owned by another shop");
         }
         for (StallMenu menu : viewers.of(shop.id())) menu.viewer().closeContainer();
@@ -402,6 +407,8 @@ final class FabricShops
     void stopStorage()
     {
         signViews.clear();
+        extensions.clear();
+        renderers.clear();
         for (StallMenu menu : viewers.all())
         {
             menu.viewer().closeContainer();
@@ -423,10 +430,8 @@ final class FabricShops
 
     private void saveReturns()
     {
-        if (persistence != null)
-        {
-            persistence.saveReturns(tokenReturns);
-        }
+        if (persistence == null) throw new IllegalStateException("Token storage unavailable");
+        persistence.saveReturns(tokenReturns);
     }
 
     // --- Markers ------------------------------------------------------------------------------------
@@ -435,7 +440,7 @@ final class FabricShops
      * Whether the barrel at the shop's location carries the shop's marker. A shop whose barrel doesn't is
      * paused: it doesn't trade until its owner reactivates it.
      */
-    boolean isActive(Level level, Shop<ItemStack> shop)
+    public boolean isActive(Level level, Shop<ItemStack> shop)
     {
         return anchorEntity(level, shop).map(container -> ShopMarkers.carries(container, shop)).orElse(false);
     }
@@ -665,8 +670,6 @@ final class FabricShops
     {
         /** The shop was made without using up a token, so there was none to give back. */
         NONE,
-        /** Dropped where the barrel was, because the owner broke it. */
-        DROPPED,
         /** Put in the owner's inventory. */
         GIVEN,
         /** Kept for the owner to collect with {@code /stall reclaim}, because they're offline. */
@@ -674,14 +677,14 @@ final class FabricShops
     }
 
     /**
-     * Removes {@code shop} and hands its token back to the owner: dropped where the barrel was if the
-     * owner broke it, otherwise into their inventory, or kept for {@code /stall reclaim} if they're offline.
+     * Commits the refund and shop tombstone before deleting the shop.
      *
      * @param actor who removed the shop, or {@code null} if nobody did
      * @param broken where the actor broke the shop's block, or {@code null} if it was removed with a command
      */
     TokenReturn remove(MinecraftServer server, Shop<ItemStack> shop, ServerPlayer actor, BlockPos broken)
     {
+        if (locked(shop) || !registry.isCurrent(shop) || !tokenReturns.retire(shop, this::saveReturns)) return TokenReturn.NONE;
         if (!registry.remove(shop)) return TokenReturn.NONE;
         if (persistence != null)
         {
@@ -709,24 +712,14 @@ final class FabricShops
             return TokenReturn.NONE;
         }
         boolean byOwner = actor != null && shop.isOwner(actor.getUUID());
-        if (broken != null && byOwner)
-        {
-            Block.popResource(actor.level(), broken, createToken(1));
-            return TokenReturn.DROPPED;
-        }
         ServerPlayer owner = server.getPlayerList().getPlayer(shop.owner());
-        if (owner == null)
-        {
-            tokenReturns.add(shop.owner(), 1);
-            saveReturns();
-            return TokenReturn.OWED;
-        }
-        give(owner, createToken(1));
+        if (owner == null) return TokenReturn.OWED;
+        int inserted = deliver(owner, 1);
         if (!byOwner)
         {
-            FabricText.send(owner, lang.chat("shops.removed-at-notify", "location", shop.location().toString()));
+            FabricText.send(owner, lang.chat(inserted == 1 ? "shops.removed-at-notify" : "shops.removed-pending", "location", shop.location().toString()));
         }
-        return TokenReturn.GIVEN;
+        return inserted == 1 ? TokenReturn.GIVEN : TokenReturn.OWED;
     }
 
     ItemStack createToken(int count)
@@ -734,30 +727,49 @@ final class FabricShops
         return FabricTokens.create(count, config, lang);
     }
 
-    /** Gives {@code count} tokens, a stack at a time. */
-    void giveTokens(ServerPlayer player, int count)
-    {
-        for (int left = count; left > 0; left -= Tokens.MAX_PER_COMMAND)
-        {
-            give(player, createToken(Math.min(left, Tokens.MAX_PER_COMMAND)));
-        }
+    int tokensOwed(UUID id) { return tokenReturns.owed(id); }
+
+    boolean grant(UUID id, int count, String event) {
+        return tokenReturns.grant(id,count,event,this::saveReturns);
     }
 
-    int tokensOwed(UUID player)
-    {
-        return tokenReturns.owed(player);
+    void award(UUID id, int count) {
+        tokenReturns.award(id, count, this::saveReturns);
     }
 
-    /** Hands {@code player} every token they're owed; returns how many. */
-    int reclaimTokens(ServerPlayer player)
-    {
-        int owed = tokenReturns.claim(player.getUUID());
-        if (owed > 0)
-        {
-            saveReturns();
-            giveTokens(player, owed);
-        }
-        return owed;
+    int giveTokens(ServerPlayer player, int count) {
+        award(player.getUUID(), count);
+        return deliver(player, count);
+    }
+
+    int pending(ServerPlayer player) {
+        return tokenReturns.reconcile(player.getUUID(), wallet(player).receipt());
+    }
+
+    int reclaimTokens(ServerPlayer player) { return deliver(player, Integer.MAX_VALUE); }
+
+    int deliver(ServerPlayer player, int limit) {
+        TokenWallet<ItemStack> wallet = wallet(player);
+        int given = tokenReturns.deliver(player.getUUID(), wallet, limit, this::saveReturns);
+        int pending = tokensOwed(player.getUUID());
+        if (pending > 0) FabricText.send(player, lang.chat("commands.reclaim.pending", "count", String.valueOf(pending)));
+        if (given > 0) player.containerMenu.broadcastChanges();
+        return given;
+    }
+
+    private TokenWallet<ItemStack> wallet(ServerPlayer player) {
+        ItemStack token = createToken(1);
+        return new TokenWallet<>() {
+            protected ItemStack item(int slot) { return player.getInventory().getItem(slot); }
+            protected void set(int slot, ItemStack stack) { player.getInventory().setItem(slot, stack); }
+            protected int maximum() { return Math.min(token.getMaxStackSize(), player.getInventory().getMaxStackSize()); }
+            public long receipt() { return player.getAttachedOrElse(ShopMarkers.RECEIPT, 0L); }
+            protected void record(long n) { player.setAttached(ShopMarkers.RECEIPT, n); }
+            protected boolean available() { return !player.hasDisconnected() && player.isAlive() && !player.isRemoved(); }
+            protected int count(ItemStack item) { return item.isEmpty() ? 0 : item.getCount(); }
+            protected boolean matches(ItemStack item) { return ItemStack.isSameItemSameComponents(item, token); }
+            protected ItemStack stack(int n) { return token.copyWithCount(n); }
+        };
     }
 
     // Resolve once at startup, before a refund can be claimed. In 26.3 vanilla added a prediction
@@ -817,14 +829,137 @@ final class FabricShops
 
     // --- Menus --------------------------------------------------------------------------------------
 
-    void openBuyerMenu(ServerPlayer player, Shop<ItemStack> shop)
-    {
-        open(player, shop, ItemStack.EMPTY, false);
+    final FabricDisplays displays = new FabricDisplays(this);
+    private final Map<String, codes.castled.stall.menu.MenuRenderer<ServerPlayer,ItemStack>> renderers = new HashMap<>();
+
+    public void registerRenderer(String name, codes.castled.stall.menu.MenuRenderer<ServerPlayer,ItemStack> renderer) {
+        if (!name.matches("[A-Z][A-Z0-9_]{0,47}") || name.equals("INVENTORY") || name.equals("TEXT_DISPLAY")
+                || renderers.putIfAbsent(name,java.util.Objects.requireNonNull(renderer)) != null)
+            throw new IllegalArgumentException("Duplicate or invalid renderer");
     }
 
-    void openOwnerMenu(ServerPlayer player, Shop<ItemStack> shop)
-    {
-        open(player, shop, ItemStack.EMPTY, true);
+    private boolean render(ServerPlayer player, Shop<ItemStack> shop, boolean owner) {
+        var renderer = presentation.mode().equals("TEXT_DISPLAY") ? displays : renderers.get(presentation.mode());
+        if (renderer == null) return false;
+        try { return renderer.open(player,shop,owner); }
+        catch (RuntimeException | LinkageError failure) {
+            logger.warn("Menu renderer unavailable, opening inventory",failure);
+            return false;
+        }
+    }
+    Optional<MarketExtension.Indicator<ItemStack>> indicator(Shop<ItemStack> shop) {
+        var extension = extensions.get(shop.appearance().type());
+        return extension == null ? Optional.empty() : extension.indicator(shop);
+    }
+    boolean reader(ServerPlayer player, Shop<ItemStack> shop) {
+        var extension = extensions.get(shop.appearance().type());
+        return extension != null && extension.available(player) && mayBuy(player,shop) && extension.useReader(player,shop);
+    }
+    private final Map<String, MarketExtension<ServerPlayer,ItemStack>> extensions = new java.util.LinkedHashMap<>();
+
+    public java.util.Collection<Shop<ItemStack>> shops() { return registry.all(); }
+
+    public void register(MarketExtension<ServerPlayer,ItemStack> extension) {
+        if ("trade".equals(extension.type()) || extensions.putIfAbsent(extension.type(), extension) != null)
+            throw new IllegalArgumentException("Duplicate shop type");
+    }
+    public Optional<Shop<ItemStack>> target(ServerPlayer player) { return StallCommands.targetShop(player, this); }
+    boolean locked(Shop<ItemStack> shop) {
+        var extension = extensions.get(shop.appearance().type());
+        return extension != null ? extension.locked(shop) : !shop.appearance().type().equals("trade");
+    }
+    boolean inReach(ServerPlayer player, Shop<ItemStack> shop) {
+        return !player.isRemoved() && player.isAlive() && !player.isSpectator() && registry.isCurrent(shop)
+                && anchorEntity(player.level(), shop).filter(be -> ShopMarkers.carries(be, shop)
+                && Container.stillValidBlockEntity(be, player)).isPresent();
+    }
+    public boolean mayManage(ServerPlayer player, Shop<ItemStack> shop) {
+        return inReach(player, shop) && !locked(shop)
+                && (shop.isOwner(player.getUUID()) || StallPermissions.has(player, StallPermissions.ADMIN));
+    }
+    public boolean mayBuy(ServerPlayer player, Shop<ItemStack> shop) {
+        return inReach(player, shop) && !locked(shop) && shop.appearance().open() && StallPermissions.has(player, StallPermissions.USE);
+    }
+    private boolean customize(ServerPlayer p) {
+        return presentation.customize() && StallPermissions.has(p, "display");
+    }
+    public List<Management.Control> controls(ServerPlayer player, Shop<ItemStack> shop) {
+        var controls = Management.controls(shop, customize(player));
+        for (var ext : extensions.values()) if (ext.available(player)) controls.addAll(ext.controls(player, shop));
+        return controls;
+    }
+    void openBuyerMenu(ServerPlayer player, Shop<ItemStack> shop) {
+        if (!mayBuy(player, shop)) {
+            FabricText.send(player, "&eThis shop is currently unavailable.");
+            return;
+        }
+        if (!shop.appearance().type().equals("trade")) {
+            var ext = extensions.get(shop.appearance().type());
+            if (ext != null && ext.available(player)) ext.browse(player, shop);
+            else FabricText.send(player, "&eCheckout unavailable.");
+            return;
+        }
+        if (!render(player, shop, false)) inventory(player, shop, false);
+    }
+
+    public void openOwnerMenu(ServerPlayer player, Shop<ItemStack> shop) {
+        if (!mayManage(player, shop)) return;
+        if (!render(player, shop, true)) inventory(player, shop, true);
+    }
+
+    void inventory(ServerPlayer player, Shop<ItemStack> shop, boolean owner) {
+        if (owner) dashboard(player,shop);
+        else open(player,shop,ItemStack.EMPTY,false);
+    }
+
+    void dashboard(ServerPlayer player, Shop<ItemStack> shop) { dashboard(player,shop,false); }
+
+    void dashboard(ServerPlayer player, Shop<ItemStack> shop, boolean stock) {
+        player.openMenu(new SimpleMenuProvider((id, inv, opener) -> new Dashboard(id, player, shop, this,stock),
+                Component.literal((stock?"Stock • ":"Manage • ") + shop.title())));
+        if (player.containerMenu instanceof Dashboard menu) viewers.add(shop.id(), menu);
+    }
+
+    void dashboardClick(Dashboard menu, String action, int revision) {
+        endOfTick.add(() -> {
+            if (menu.viewer().containerMenu != menu || menu.shop().revision() != revision) return;
+            manage(menu.viewer(), menu.shop(), action);
+        });
+    }
+
+    public void manage(ServerPlayer player, Shop<ItemStack> shop, String action) {
+        if (!mayManage(player, shop)) return;
+        if (!action.equals("restock") && !action.equals("dashboard")
+                && controls(player, shop).stream().noneMatch(c -> c.action().equals(action))) return;
+        var a = shop.appearance();
+        switch (action) {
+            case "status" -> shop.customize(a.toggle());
+            case "glass" -> shop.customize(a.showcase());
+            case "speed" -> shop.customize(a.speed());
+            case "offers" -> { open(player, shop, ItemStack.EMPTY, true); return; }
+            case "preview" -> {
+                if (a.type().equals("trade")) {
+                    if (a.open() && StallPermissions.has(player,StallPermissions.USE)) openBuyerMenu(player,shop);
+                    else inventory(player,shop,false);
+                }
+                else openBuyerMenu(player, shop);
+                return;
+            }
+            case "stock", "dashboard" -> { dashboard(player,shop,action.equals("stock")); return; }
+            case "rename", "restock" -> {
+                player.closeContainer();
+                FabricText.send(player, action.equals("restock")
+                        ? "&bRight-click your container without sneaking to restock it."
+                        : "&bLook at your shop and use /stall rename <name> or /stall rename - to reset.");
+                return;
+            }
+            default -> { for (var extension : extensions.values()) if (extension.available(player)
+                    && extension.controls(player, shop).stream().anyMatch(c -> c.action().equals(action))) {
+                extension.manage(player, shop, action);
+                return;
+            } }
+        }
+        edited(shop);
     }
 
     private void open(ServerPlayer player, Shop<ItemStack> shop, ItemStack carried, boolean owner)
@@ -834,6 +969,7 @@ final class FabricShops
                 : containerId -> new BuyerMenu(containerId, player, shop, carried, this);
         Component title = FabricText.chat(lang.text(
                 owner ? "menu.titles.owner" : "menu.titles.buyer", "owner", shop.ownerName()));
+        if (!owner && !shop.appearance().name().isEmpty()) title = Component.literal(shop.title());
         player.openMenu(new SimpleMenuProvider((containerId, inventory, opener) -> factory.apply(containerId), title));
         if (player.containerMenu instanceof StallMenu menu && menu.shop() == shop)
         {
@@ -841,7 +977,8 @@ final class FabricShops
         }
         else if (!carried.isEmpty())
         {
-            give(player, carried);
+            if (FabricTokens.isToken(carried)) giveTokens(player, carried.getCount());
+            else give(player, carried);
         }
     }
 
@@ -857,6 +994,7 @@ final class FabricShops
     boolean stillValid(StallMenu menu, Player player)
     {
         Shop<ItemStack> shop = menu.shop();
+        if (!(menu instanceof BuyerMenu)) return player instanceof ServerPlayer viewer && mayManage(viewer, shop);
         if (!registry.isCurrent(shop))
         {
             return false;
@@ -888,7 +1026,7 @@ final class FabricShops
     }
 
     /** Called after an owner changed {@code shop}'s offers. */
-    void edited(Shop<ItemStack> shop)
+    public void edited(Shop<ItemStack> shop)
     {
         save(shop);
         refresh(shop);
@@ -937,6 +1075,7 @@ final class FabricShops
 
     void forget(UUID player)
     {
+        displays.forget(player);
         signs.forget(player);
         signViews.forget(player);
         throttle.forget(player);
@@ -953,7 +1092,11 @@ final class FabricShops
      */
     void buy(BuyerMenu menu, UUID offerId)
     {
-        ServerPlayer player = menu.viewer();
+        buy(menu.viewer(), menu.shop(), menu.revision(), offerId);
+    }
+
+    public void buy(ServerPlayer player, Shop<ItemStack> shop, int revision, UUID offerId) {
+        if (!mayBuy(player, shop) || !shop.appearance().type().equals("trade")) return;
         ServerLevel level = player.level();
         StallConfig current = config;
         StallLang messages = lang;
@@ -961,15 +1104,8 @@ final class FabricShops
         {
             return;
         }
-        Shop<ItemStack> shop = menu.shop();
-        // An invalid menu is closed by vanilla on the next tick, so there is nothing more to do here.
-        if (!stillValid(menu, player))
+        if (revision != shop.revision())
         {
-            return;
-        }
-        if (menu.revision() != shop.revision())
-        {
-            menu.render();
             FabricText.send(player, messages.chat("trades.shop-changed"));
             return;
         }
